@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "fantasy_weapons",
+  "version": "${version}",
+  "name": "NDEX Fantasy Weapons",
+  "description": "Custom fantasy weapons with abilities.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.example.fantasyweapons.FantasyWeapons"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
