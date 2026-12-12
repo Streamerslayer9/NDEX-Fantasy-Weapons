@@ -21,6 +21,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * "Earthbreaker Slam": hop up (charge), get driven back down with speed lines, then an
@@ -36,7 +37,9 @@ public final class MaceSlam {
     private static final float DAMAGE = 8.0f;          // 4 hearts
     private static final double KNOCKBACK = 1.2;       // horizontal push at point-blank range
     private static final double KNOCKUP = 0.6;
-    private static final int RING_TICKS = 6;           // the ring grows 1 block per tick
+    private static final int RING_TICKS = 6;           // the golden ring grows 1 block per tick
+    private static final int WAVE_TICKS = 18;          // the white shockwave keeps growing and fading this long
+    private static final double WAVE_SPEED = 0.9;      // blocks per tick the white shockwave expands
     private static final int TIMEOUT_TICKS = 80;       // safety: give up if the player never lands
     private static final int CRACK_SPOKES = 10;        // ground cracks radiating from the impact
 
@@ -107,7 +110,7 @@ public final class MaceSlam {
         // aftermath: shockwave ring, cracks and dust keep spreading
         if (s.ringAge >= 0) {
             ringTick(level, s);
-            return s.ringAge >= RING_TICKS;
+            return s.ringAge >= WAVE_TICKS;
         }
 
         if (s.age > TIMEOUT_TICKS) {
@@ -152,6 +155,10 @@ public final class MaceSlam {
 
     private static void ringTick(ServerLevel level, State s) {
         s.ringAge++;
+        whiteWave(level, s);
+        if (s.ringAge > RING_TICKS) {
+            return;
+        }
         double r = s.ringAge;
 
         // golden shockwave ring + bright white edge
@@ -177,6 +184,36 @@ public final class MaceSlam {
             level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, s.ground),
                     x, s.iy + 0.1, z, 5, 0.1, 0.05, 0.1, 0.15);
             level.sendParticles(ParticleTypes.ELECTRIC_SPARK, x, s.iy + 0.15, z, 2, 0.1, 0.05, 0.1, 0.1);
+        }
+    }
+
+    /**
+     * Flat white shockwave rings lying on the ground. They start at the impact point, grow bigger
+     * every tick, and thin out until they are gone. Each particle is launched outward (count 0 =
+     * the offsets are the velocity) so it streaks away from the centre and fades by itself.
+     */
+    private static void whiteWave(ServerLevel level, State s) {
+        double t = (double) s.ringAge / WAVE_TICKS;      // 0 -> 1
+        double fade = 1.0 - t;                           // 1 -> 0, fewer particles as it ages
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        // two concentric rings, like the references: the outer front and a trailing inner ring
+        for (int layer = 0; layer < 2; layer++) {
+            double r = (layer == 0 ? 1.0 : 0.62) * s.ringAge * WAVE_SPEED;
+            if (r < 0.3) {
+                continue;
+            }
+            int points = (int) Math.max(24, r * 16);
+            for (int i = 0; i < points; i++) {
+                if (rng.nextDouble() > 0.15 + 0.85 * fade) {
+                    continue;
+                }
+                double a = (Math.PI * 2.0 * i) / points;
+                double cx = Math.cos(a);
+                double sz = Math.sin(a);
+                level.sendParticles(ParticleTypes.END_ROD,
+                        s.ix + cx * r, s.iy + 0.12, s.iz + sz * r,
+                        0, cx * 0.1, 0.0, sz * 0.1, 1.0);
+            }
         }
     }
 

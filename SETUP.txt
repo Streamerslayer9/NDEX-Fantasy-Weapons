@@ -31,5 +31,29 @@ then commit the changed files under src/main/resources.
 SPIKED MACE ABILITY (all four mace looks)
 Right-click on the ground: golden charge spiral and hop up, slam down with speed lines,
 then an anime-style impact (sonic rings, golden shockwave, ground cracks, light pillar,
-thunder, hit sparks on enemies). 20 second cooldown. Tuning numbers are at the top of
+thunder, hit sparks on enemies, plus a flat white shockwave that grows and fades). 20 second cooldown. Tuning numbers are at the top of
 src/main/java/com/example/fantasyweapons/MaceSlam.java.
+
+VIOLET BLADE ABILITY (all four sword looks)
+Right-click: purple burst around the sword hand and a horizontal purple energy slash flies
+forward (3 blocks wide, up to 15 blocks), disappears on the first enemy (7 damage) or block.
+12 second cooldown. Tuning numbers are at the top of
+src/main/java/com/example/fantasyweapons/VoidSlash.java.
+
+VINE BOW ABILITY (all four bow looks)
+Hold right-click: the bow draws like a real bow for 1 second while green energy gathers, then it
+fires one green energy arrow by itself (no arrows needed) with a green trail, 6 damage, 60 block
+range. 15 second cooldown. Tuning numbers are at the top of
+src/main/java/com/example/fantasyweapons/Thornshot.java.
+
+BATTLE AXES (Silver and Shadow, all four looks each) - same ability on both
+Right-click: you are held in place for 0.4 seconds while red energy gathers at the axe, it flashes
+red, then a diagonal swing (upper right to lower left) leaves a red energy trail and hits
+everything in a 4 block arc for 9 damage. 16 second cooldown. Tuning numbers are at the top of
+src/main/java/com/example/fantasyweapons/CrimsonCleave.java.
+
+GOLDEN TRIDENT ABILITY (all four trident looks)
+Right-click: you are held in place for 0.5 seconds while blue water energy gathers at the trident,
+you thrust forward, and a wave of blue water (4 blocks wide) rolls out up to 16 blocks, passing
+through enemies and hurting each one once for 6 damage. 18 second cooldown. Tuning numbers are at
+the top of src/main/java/com/example/fantasyweapons/TidalThrust.java.

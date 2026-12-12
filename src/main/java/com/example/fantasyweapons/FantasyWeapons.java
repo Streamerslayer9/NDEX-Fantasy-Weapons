@@ -39,24 +39,39 @@ public class FantasyWeapons implements ModInitializer {
         List<Item> items = new ArrayList<>();
         for (String weapon : WEAPONS) {
             for (String variant : VARIANTS) {
-                items.add(weapon(weapon + "_" + variant, weapon.equals("spiked_mace")));
+                items.add(weapon(weapon + "_" + variant, weapon));
             }
         }
         return items;
     }
 
-    private static Item weapon(String name, boolean mace) {
+    private static Item weapon(String name, String base) {
         ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(MOD_ID, name));
         Item.Properties properties = new Item.Properties().setId(key).stacksTo(1);
-        if (!mace) {
-            return Registry.register(BuiltInRegistries.ITEM, key, new Item(properties));
+        Item item;
+        if (base.equals("spiked_mace")) {
+            item = new SpikedMaceItem(properties);
+        } else if (base.equals("violet_blade")) {
+            item = new VioletBladeItem(properties);
+        } else if (base.equals("silver_battle_axe") || base.equals("shadow_battle_axe")) {
+            item = new BattleAxeItem(properties);
+        } else if (base.equals("golden_trident")) {
+            item = new GoldenTridentItem(properties);
+        } else if (base.equals("vine_bow")) {
+            item = new VineBowItem(properties);
+        } else {
+            item = new Item(properties);
         }
-        return Registry.register(BuiltInRegistries.ITEM, key, new SpikedMaceItem(properties));
+        return Registry.register(BuiltInRegistries.ITEM, key, item);
     }
 
     @Override
     public void onInitialize() {
         MaceSlam.init();
+        VoidSlash.init();
+        Thornshot.init();
+        CrimsonCleave.init();
+        TidalThrust.init();
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.COMBAT).register(entries -> {
             for (Item item : ITEMS) {
                 entries.accept(item);

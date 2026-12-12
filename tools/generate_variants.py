@@ -53,6 +53,15 @@ HAND_BASE = {
     "firstperson_lefthand":  dict(rotation=[0, 90, -25], translation=[1.13, 3.2, 1.13], scale=0.68),
 }
 
+# vanilla item/bow hand transforms: the bow is held like a bow (arm raised, bow facing forward)
+BOW_BASE = {
+    "thirdperson_righthand": dict(rotation=[-80, 260, -40], translation=[-1, -2, 2.5], scale=0.9),
+    "thirdperson_lefthand":  dict(rotation=[-80, -280, 40], translation=[-1, -2, 2.5], scale=0.9),
+    "firstperson_righthand": dict(rotation=[0, -90, 25], translation=[1.13, 3.2, 1.13], scale=0.68),
+    "firstperson_lefthand":  dict(rotation=[0, 90, -25], translation=[1.13, 3.2, 1.13], scale=0.68),
+}
+BOW_GRIP = (8.0, 8.0)      # a bow is held at its middle, so it just grows around its centre
+
 
 # ------------------------------------------------------------ hand display
 def _rot(rot_deg):
@@ -65,7 +74,7 @@ def _rot(rot_deg):
     return Rx @ Ry @ Rz
 
 
-def hand_display(length=HAND_LENGTH_SCALE):
+def hand_display(length=HAND_LENGTH_SCALE, base=HAND_BASE, grip=GRIP):
     """Bigger scale for the hand views, with translation corrected so the grip stays put.
 
     A vertex is placed at  T + R * S * (v - centre).  Growing S from s0 to s1 would
@@ -73,12 +82,12 @@ def hand_display(length=HAND_LENGTH_SCALE):
     The left-hand entries are mirrored by the game (rotation Y/Z and translation X flip),
     so the X part of the correction is negated for them.
     """
-    g = np.array([GRIP[0] - 8.0, GRIP[1] - 8.0, 0.0])
+    g = np.array([grip[0] - 8.0, grip[1] - 8.0, 0.0])
     out = {}
-    for key, b in HAND_BASE.items():
+    for key, b in base.items():
         s0 = b["scale"]
         s1 = round(s0 * length, 3)
-        right = HAND_BASE[key.replace("lefthand", "righthand")]
+        right = base[key.replace("lefthand", "righthand")]
         delta = -(s1 - s0) * (_rot(right["rotation"]) @ g)
         if "lefthand" in key:
             delta[0] = -delta[0]
@@ -203,7 +212,8 @@ def write_json(path, data):
 
 
 def main():
-    hands = hand_display()
+    hands_default = hand_display()
+    hands_bow = hand_display(base=BOW_BASE, grip=BOW_GRIP)
     lang = {}
     for weapon in WEAPONS:
         with open(os.path.join(SRC, "models", weapon + ".json")) as fh:
@@ -211,6 +221,8 @@ def main():
         palette = Image.open(os.path.join(SRC, "textures", weapon + "_palette.png")).convert("RGBA")
         col, zf, zb = cast_front(src_model, palette)
         mask = col[..., 3] > 0
+
+        hands = hands_bow if weapon == "vine_bow" else hands_default
 
         # --- 3D (no outline): the original model, longer in hand
         m3d = json.loads(json.dumps(src_model))
@@ -251,7 +263,8 @@ def main():
         json.dump(lang, fh, indent=2)
         fh.write("\n")
     # the generated item list for the Java side
-    print("hand display:", json.dumps(hands))
+    print("hand display:", json.dumps(hands_default))
+    print("bow hand display:", json.dumps(hands_bow))
 
 
 if __name__ == "__main__":
