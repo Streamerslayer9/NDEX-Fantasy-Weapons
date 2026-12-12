@@ -12,22 +12,40 @@ To change a picture, replace its file in tools/source/textures/ and run the scri
 import json
 import os
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "src", "main", "resources", "assets", "fantasy_weapons")
 
 EFFECTS = [
     # name, grid (w, h), colours, how to find the picture's shape, block thickness dark/bright (16 = 1 block)
-    dict(name="void_slash", grid=(128, 72), colors=14, mode="alpha", thin=1.5, thick=3.0),
+    # the sword slash is a wide arch built from your crescent picture: the crescent turned upside down
+    # plus its mirror image, meeting in the middle (see make_arch)
+    dict(name="void_slash", grid=(192, 55), colors=14, mode="alpha", thin=1.5, thick=3.0,
+         source="void_slash_crescent", arch=True),
     dict(name="mace_shockwave", grid=(80, 80), colors=10, mode="luma", thin=1.5, thick=3.0),
 ]
+
+
+ARCH_OVERLAP = 70   # pixels the two halves overlap in the middle
+
+
+def make_arch(crescent):
+    """Left half = the crescent flipped upside down, right half = its mirror image."""
+    half = ImageOps.flip(crescent)
+    w, h = half.size
+    out = Image.new("RGBA", (2 * w - ARCH_OVERLAP, h), (0, 0, 0, 0))
+    out.alpha_composite(half, (0, 0))
+    out.alpha_composite(ImageOps.mirror(half), (w - ARCH_OVERLAP, 0))
+    return out
 
 
 def build(cfg):
     name = cfg["name"]
     gw, gh = cfg["grid"]
-    src = Image.open(os.path.join(ROOT, "tools", "source", "textures", name + ".png")).convert("RGBA")
+    src = Image.open(os.path.join(ROOT, "tools", "source", "textures", cfg.get("source", name) + ".png")).convert("RGBA")
+    if cfg.get("arch"):
+        src = make_arch(src)
     if cfg["mode"] == "luma":
         # black background: pad to a square, then the brightness decides what is solid
         side = max(src.size)

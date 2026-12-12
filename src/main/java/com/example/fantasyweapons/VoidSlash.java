@@ -12,14 +12,18 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * "Void Slash": a slightly 3D purple slash ring (made from your picture, see tools/generate_effects.py) flies forward from the
- * player and disappears when it hits an enemy or a block.
+ * "Void Slash": a wide, slightly 3D purple slash arch (made from your picture, see
+ * tools/generate_effects.py) flies forward from the player with purple particles streaming behind
+ * it, while purple particles also run along the sword. It disappears when it hits an enemy or a block.
  *
  * The picture is shown with a vanilla item_display entity that uses the model
  * assets/fantasy_weapons/items/void_slash.json. It glides forward by itself (display entities
@@ -29,12 +33,14 @@ public final class VoidSlash {
     // ---- tuning ----
     private static final double SPEED = 1.0;           // blocks per tick
     private static final int MAX_TICKS = 15;           // 15 blocks of range
-    private static final double HALF_WIDTH = 1.5;      // slash is 3 blocks wide
-    private static final double HALF_HEIGHT = 0.9;     // how far above/below it still hits
+    private static final double HALF_WIDTH = 3.0;      // the arch is 6 blocks wide
+    private static final double HALF_DEPTH = 1.5;      // how far in front of / behind the middle still hits
+    private static final double HALF_HEIGHT = 1.5;     // how far above/below it still hits
     private static final float DAMAGE = 7.0f;          // 3.5 hearts
-    private static final double DROP = 0.7;            // the ring flies this far below eye level
-    private static final double IMAGE_WIDTH = 3.0;     // size of the picture in blocks (sideways)
-    private static final double IMAGE_DEPTH = 1.69;    // and front to back (the art is about 1.8:1)
+    private static final double DROP = 0.7;            // the arch flies this far below eye level
+    private static final double IMAGE_WIDTH = 6.0;     // size of the picture in blocks (sideways)
+    private static final double IMAGE_DEPTH = 1.72;    // and front to back (the art is about 3.5:1)
+    private static final int BLADE_GLOW_TICKS = 20;    // purple particles run along the sword for 1 second
 
     private static int counter = 0;
 
@@ -42,13 +48,15 @@ public final class VoidSlash {
         ServerLevel level;
         UUID owner;
         Vec3 pos;
-        Vec3 dir;
+        Vec3 dir;      // travel direction
+        Vec3 side;     // horizontal, sideways
         String tag;
-        double qy, qw;     // rotation of the picture around the vertical axis
+        double qy, qw; // rotation of the picture around the vertical axis
         int age = 0;
     }
 
     private static final List<Slash> ACTIVE = new ArrayList<>();
+    private static final Map<UUID, Integer> BLADE_GLOW = new HashMap<>();
 
     private VoidSlash() {
     }
@@ -61,24 +69,39 @@ public final class VoidSlash {
                     it.remove();
                 }
             }
+
+            Iterator<Map.Entry<UUID, Integer>> gi = BLADE_GLOW.entrySet().iterator();
+            while (gi.hasNext()) {
+                Map.Entry<UUID, Integer> entry = gi.next();
+                ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+                int left = entry.getValue();
+                if (player == null || !player.isAlive() || left <= 0) {
+                    gi.remove();
+                    continue;
+                }
+                bladeGlow(player, left);
+                entry.setValue(left - 1);
+            }
         });
     }
 
     public static void fire(ServerPlayer player) {
         ServerLevel level = (ServerLevel) player.level();
         Vec3 dir = player.getLookAngle().normalize();
+        Vec3 side = new Vec3(-dir.z, 0.0, dir.x);
+        side = side.lengthSqr() < 1.0e-4 ? new Vec3(1.0, 0.0, 0.0) : side.normalize();
 
         Slash s = new Slash();
         s.level = level;
         s.owner = player.getUUID();
         s.dir = dir;
+        s.side = side;
         s.tag = "ndex_void_slash_" + (counter++);
         s.pos = player.getEyePosition().add(0.0, -DROP, 0.0).add(dir.scale(1.0));
 
-        // turn the picture so its top edge points the way the slash travels (yaw only, so it lies flat)
-        double fx = dir.x;
-        double fz = dir.z;
-        double yaw = (fx * fx + fz * fz) < 1.0e-6 ? 0.0 : Math.atan2(-fx, -fz);
+        // turn the picture so its top edge (the front of the arch) points the way the slash travels
+        // (yaw only, so it lies flat; the display entity already turns items half a turn, hence atan2(x, z))
+        double yaw = (dir.x * dir.x + dir.z * dir.z) < 1.0e-6 ? 0.0 : Math.atan2(dir.x, dir.z);
         s.qy = Math.sin(yaw / 2.0);
         s.qw = Math.cos(yaw / 2.0);
 
@@ -93,10 +116,32 @@ public final class VoidSlash {
                 spawn.x, spawn.y, spawn.z, s.tag, s.qy, s.qw, IMAGE_WIDTH, IMAGE_DEPTH));
         ACTIVE.add(s);
 
-        // the blade "glows" for the swing: purple burst around the sword hand
+        // a small purple flash at the sword hand, then particles keep running along the blade
         Vec3 hand = player.getEyePosition().add(dir.scale(0.8)).add(0.0, -0.4, 0.0);
-        level.sendParticles(ParticleTypes.WITCH, hand.x, hand.y, hand.z, 25, 0.35, 0.35, 0.35, 0.05);
-        level.sendParticles(ParticleTypes.REVERSE_PORTAL, hand.x, hand.y, hand.z, 20, 0.3, 0.3, 0.3, 0.1);
+        level.sendParticles(ParticleTypes.WITCH, hand.x, hand.y, hand.z, 10, 0.3, 0.3, 0.3, 0.05);
+        level.sendParticles(ParticleTypes.REVERSE_PORTAL, hand.x, hand.y, hand.z, 8, 0.25, 0.25, 0.25, 0.1);
+        BLADE_GLOW.put(player.getUUID(), BLADE_GLOW_TICKS);
+    }
+
+    /** Purple particles streaming along the sword in the player's hand (it follows the player). */
+    private static void bladeGlow(ServerPlayer player, int ticksLeft) {
+        ServerLevel level = (ServerLevel) player.level();
+        Vec3 look = player.getLookAngle();
+        Vec3 f = new Vec3(look.x, 0.0, look.z);
+        f = f.lengthSqr() < 1.0e-4 ? new Vec3(0.0, 0.0, 1.0) : f.normalize();
+        Vec3 right = new Vec3(-f.z, 0.0, f.x);
+        Vec3 base = new Vec3(player.getX(), player.getY() + 1.0, player.getZ()).add(right.scale(0.4));
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        for (int k = 0; k < 6; k++) {
+            // points from the hilt up along the blade, which points forward and up
+            Vec3 p = base.add(f.scale(0.2 + 0.25 * k)).add(0.0, 0.1 + 0.25 * k, 0.0);
+            if (rng.nextDouble() < 0.7) {
+                level.sendParticles(ParticleTypes.WITCH, p.x, p.y, p.z, 1, 0.05, 0.05, 0.05, 0.0);
+            }
+            if (k % 2 == 0) {
+                level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.x, p.y, p.z, 1, 0.08, 0.08, 0.08, 0.02);
+            }
+        }
     }
 
     /** Runs a command as the server, inside the slash's world. */
@@ -139,12 +184,20 @@ public final class VoidSlash {
             s.pos = next;
         }
 
-        // first enemy touched
-        AABB box = new AABB(s.pos, s.pos).inflate(HALF_WIDTH, HALF_HEIGHT, HALF_WIDTH);
+        trail(s);
+
+        // first enemy touched (inside the arch's footprint)
+        AABB box = new AABB(s.pos, s.pos).inflate(HALF_WIDTH + 0.5, HALF_HEIGHT, HALF_WIDTH + 0.5);
         LivingEntity hit = null;
         double best = Double.MAX_VALUE;
         for (LivingEntity e : s.level.getEntitiesOfClass(LivingEntity.class, box,
                 e -> e != owner && e.isAlive() && !e.isSpectator())) {
+            Vec3 v = e.getBoundingBox().getCenter().subtract(s.pos);
+            if (Math.abs(v.dot(s.side)) > HALF_WIDTH + 0.3
+                    || Math.abs(v.dot(s.dir)) > HALF_DEPTH
+                    || Math.abs(v.y) > HALF_HEIGHT) {
+                continue;
+            }
             double d = e.distanceToSqr(s.pos);
             if (d < best) {
                 best = d;
@@ -173,9 +226,24 @@ public final class VoidSlash {
         return !s.level.getBlockState(bp).getCollisionShape(s.level, bp).isEmpty();
     }
 
-    /** The slash disappears in a small purple puff. */
+    /** Purple particles streaming off the whole arch and left hanging behind it. */
+    private static void trail(Slash s) {
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        for (int i = 0; i <= 14; i++) {
+            double t = -1.0 + i / 7.0;                                   // -1 .. 1 across the arch
+            double fwd = IMAGE_DEPTH * 0.5 - IMAGE_DEPTH * t * t;        // the middle leads, the ends trail
+            Vec3 p = s.pos.add(s.side.scale(t * HALF_WIDTH)).add(s.dir.scale(fwd));
+            Vec3 behind = p.subtract(s.dir.scale(rng.nextDouble(0.0, 1.0)));
+            s.level.sendParticles(ParticleTypes.WITCH, behind.x, behind.y, behind.z, 1, 0.06, 0.06, 0.06, 0.0);
+            if (i % 2 == 0) {
+                s.level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.x, p.y, p.z, 1, 0.1, 0.1, 0.1, 0.03);
+            }
+        }
+    }
+
+    /** The slash disappears in a purple puff. */
     private static void puff(Slash s, Vec3 p) {
-        s.level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.x, p.y, p.z, 30, 0.4, 0.4, 0.4, 0.15);
-        s.level.sendParticles(ParticleTypes.WITCH, p.x, p.y, p.z, 20, 0.4, 0.3, 0.4, 0.05);
+        s.level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.x, p.y, p.z, 40, 1.2, 0.4, 1.2, 0.15);
+        s.level.sendParticles(ParticleTypes.WITCH, p.x, p.y, p.z, 30, 1.2, 0.3, 1.2, 0.05);
     }
 }
