@@ -19,9 +19,9 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * "Earthbreaker Slam": hop up (charge), get driven back down with speed lines, then an
@@ -38,8 +38,11 @@ public final class MaceSlam {
     private static final double KNOCKBACK = 1.2;       // horizontal push at point-blank range
     private static final double KNOCKUP = 0.6;
     private static final int RING_TICKS = 6;           // the golden ring grows 1 block per tick
-    private static final int WAVE_TICKS = 18;          // the white shockwave keeps growing and fading this long
-    private static final double WAVE_SPEED = 0.9;      // blocks per tick the white shockwave expands
+    private static final int WAVE_TICKS = 18;          // the shockwave picture grows and fades this long
+    private static final double WAVE_START_SIZE = 2.0; // its width in blocks at the impact point
+    private static final double WAVE_END_SIZE = 33.0;  // and when it is fully grown (about 16 blocks out)
+    private static final double WAVE_END_THICKNESS = 2.5; // how much thicker (up/down) it gets while growing
+    private static final int WAVE_FADE_START = 10;     // from this tick it flattens away and dims
     private static final int TIMEOUT_TICKS = 80;       // safety: give up if the player never lands
     private static final int CRACK_SPOKES = 10;        // ground cracks radiating from the impact
 
@@ -47,6 +50,8 @@ public final class MaceSlam {
         int age = 0;
         int ringAge = -1;          // -1 = not landed yet
         double ix, iy, iz;         // impact position
+        ServerLevel level;         // world of the impact
+        String tag;                // tag of the shockwave display entity
         BlockState ground = Blocks.STONE.defaultBlockState();
     }
 
@@ -62,10 +67,12 @@ public final class MaceSlam {
                 Map.Entry<UUID, State> entry = it.next();
                 ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
                 if (player == null || !player.isAlive()) {
+                    killWave(entry.getValue());
                     it.remove();
                     continue;
                 }
                 if (tick(player, entry.getValue())) {
+                    killWave(entry.getValue());
                     it.remove();
                 }
             }
@@ -155,7 +162,7 @@ public final class MaceSlam {
 
     private static void ringTick(ServerLevel level, State s) {
         s.ringAge++;
-        whiteWave(level, s);
+        waveDisplay(s);
         if (s.ringAge > RING_TICKS) {
             return;
         }
@@ -187,33 +194,65 @@ public final class MaceSlam {
         }
     }
 
-    /**
-     * Flat white shockwave rings lying on the ground. They start at the impact point, grow bigger
-     * every tick, and thin out until they are gone. Each particle is launched outward (count 0 =
-     * the offsets are the velocity) so it streaks away from the centre and fades by itself.
-     */
-    private static void whiteWave(ServerLevel level, State s) {
-        double t = (double) s.ringAge / WAVE_TICKS;      // 0 -> 1
-        double fade = 1.0 - t;                           // 1 -> 0, fewer particles as it ages
-        ThreadLocalRandom rng = ThreadLocalRandom.current();
-        // two concentric rings, like the references: the outer front and a trailing inner ring
-        for (int layer = 0; layer < 2; layer++) {
-            double r = (layer == 0 ? 1.0 : 0.62) * s.ringAge * WAVE_SPEED;
-            if (r < 0.3) {
-                continue;
-            }
-            int points = (int) Math.max(24, r * 16);
-            for (int i = 0; i < points; i++) {
-                if (rng.nextDouble() > 0.15 + 0.85 * fade) {
-                    continue;
-                }
-                double a = (Math.PI * 2.0 * i) / points;
-                double cx = Math.cos(a);
-                double sz = Math.sin(a);
-                level.sendParticles(ParticleTypes.END_ROD,
-                        s.ix + cx * r, s.iy + 0.12, s.iz + sz * r,
-                        0, cx * 0.1, 0.0, sz * 0.1, 1.0);
-            }
+    // ---- shockwave picture (item_display entity using models/item/mace_shockwave.json) ----
+
+    private static int counter = 0;
+
+    private static void run(ServerLevel level, String command) {
+        var server = level.getServer();
+        server.getCommands().performPrefixedCommand(
+                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
+    }
+
+    private static String transform(double sx, double sy, double sz) {
+        return String.format(Locale.ROOT,
+                "transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
+                        + "scale:[%.2ff,%.2ff,%.2ff],translation:[0f,0f,0f]}", sx, sy, sz);
+    }
+
+    /** Creates the shockwave picture lying flat on the ground at the impact point. */
+    private static void spawnWave(ServerLevel level, State s) {
+        s.level = level;
+        s.tag = "ndex_mace_wave_" + (counter++);
+        run(level, String.format(Locale.ROOT,
+                "summon minecraft:item_display %.3f %.3f %.3f {Tags:[\"%s\"],"
+                        + "item:{id:\"minecraft:paper\",count:1,components:{\"minecraft:item_model\":\"fantasy_weapons:mace_shockwave\"}},"
+                        + "item_display:\"none\",brightness:{sky:15,block:15},%s}",
+                s.ix, s.iy + 0.12, s.iz, s.tag, transform(WAVE_START_SIZE, 1.0, WAVE_START_SIZE)));
+    }
+
+    /** Drives the picture: it grows outward, then flattens and dims until it is gone. */
+    private static void waveDisplay(State s) {
+        if (s.tag == null) {
+            return;
+        }
+        String sel = "@e[tag=" + s.tag + ",limit=1]";
+        if (s.ringAge == 1) {
+            // grow from the impact point to full size (the client animates it)
+            run(s.level, String.format(Locale.ROOT,
+                    "data merge entity %s {start_interpolation:0,interpolation_duration:%d,%s}",
+                    sel, WAVE_TICKS - 1, transform(WAVE_END_SIZE, WAVE_END_THICKNESS, WAVE_END_SIZE)));
+        } else if (s.ringAge == WAVE_FADE_START) {
+            // flatten away while it finishes growing
+            run(s.level, String.format(Locale.ROOT,
+                    "data merge entity %s {start_interpolation:0,interpolation_duration:%d,%s}",
+                    sel, WAVE_TICKS - WAVE_FADE_START, transform(WAVE_END_SIZE, 0.05, WAVE_END_SIZE)));
+        }
+        // dim in steps as it fades
+        int dim = switch (s.ringAge) {
+            case 12 -> 11;
+            case 14 -> 7;
+            case 16 -> 3;
+            default -> -1;
+        };
+        if (dim >= 0) {
+            run(s.level, String.format(Locale.ROOT, "data merge entity %s {brightness:{sky:%d,block:%d}}", sel, dim, dim));
+        }
+    }
+
+    private static void killWave(State s) {
+        if (s.tag != null && s.level != null) {
+            run(s.level, "kill @e[tag=" + s.tag + "]");
         }
     }
 
@@ -223,6 +262,7 @@ public final class MaceSlam {
         s.iz = player.getZ();
         s.ringAge = 0;
         player.resetFallDistance();
+        spawnWave(level, s);
 
         BlockState ground = level.getBlockState(BlockPos.containing(s.ix, s.iy - 0.5, s.iz));
         if (!ground.isAir()) {
