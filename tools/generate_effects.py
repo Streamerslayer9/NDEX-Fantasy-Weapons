@@ -21,13 +21,13 @@ EFFECTS = [
     # name, grid (w, h), colours, how to find the picture's shape, block thickness dark/bright (16 = 1 block)
     # the sword slash is a wide arch built from your crescent picture: the crescent turned upside down
     # plus its mirror image, meeting in the middle (see make_arch)
-    dict(name="void_slash", grid=(192, 55), colors=14, mode="alpha", thin=1.5, thick=3.0,
+    dict(name="void_slash", grid=(192, 67), colors=14, mode="alpha", thin=1.5, thick=3.0,
          source="void_slash_crescent", arch=True),
     dict(name="mace_shockwave", grid=(80, 80), colors=10, mode="luma", thin=1.5, thick=3.0),
 ]
 
 
-ARCH_OVERLAP = 70   # pixels the two halves overlap in the middle
+ARCH_OVERLAP = 400  # pixels the two halves overlap in the middle (closes the gap)
 
 
 def make_arch(crescent):

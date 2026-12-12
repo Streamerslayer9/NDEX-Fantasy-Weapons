@@ -33,13 +33,13 @@ public final class VoidSlash {
     // ---- tuning ----
     private static final double SPEED = 1.0;           // blocks per tick
     private static final int MAX_TICKS = 15;           // 15 blocks of range
-    private static final double HALF_WIDTH = 3.0;      // the arch is 6 blocks wide
-    private static final double HALF_DEPTH = 1.5;      // how far in front of / behind the middle still hits
+    private static final double HALF_WIDTH = 3.2;      // the arch is 6.4 blocks wide
+    private static final double HALF_DEPTH = 1.7;      // how far in front of / behind the middle still hits
     private static final double HALF_HEIGHT = 1.5;     // how far above/below it still hits
     private static final float DAMAGE = 7.0f;          // 3.5 hearts
     private static final double DROP = 0.7;            // the arch flies this far below eye level
-    private static final double IMAGE_WIDTH = 6.0;     // size of the picture in blocks (sideways)
-    private static final double IMAGE_DEPTH = 1.72;    // and front to back (the art is about 3.5:1)
+    private static final double IMAGE_WIDTH = 6.4;     // size of the picture in blocks (sideways)
+    private static final double IMAGE_DEPTH = 2.5;     // and front to back (stretched a little so the arch is thicker, not skinny)
     private static final int BLADE_GLOW_TICKS = 20;    // purple particles run along the sword for 1 second
 
     private static int counter = 0;
