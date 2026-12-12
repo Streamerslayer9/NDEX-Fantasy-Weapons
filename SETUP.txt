@@ -31,14 +31,17 @@ then commit the changed files under src/main/resources.
 SPIKED MACE ABILITY (all four mace looks)
 Right-click on the ground: golden charge spiral and hop up, slam down with speed lines,
 then an anime-style impact (sonic rings, golden shockwave, ground cracks, light pillar,
-thunder, hit sparks on enemies, plus a flat white shockwave that grows and fades). 20 second cooldown. Tuning numbers are at the top of
+thunder, hit sparks on enemies, plus a slightly 3D sparkle-ring shockwave picture that grows outward
+across the ground and fades; its picture is tools/source/textures/mace_shockwave.png). 20 second cooldown. Tuning numbers are at the top of
 src/main/java/com/example/fantasyweapons/MaceSlam.java.
 
 VIOLET BLADE ABILITY (all four sword looks)
-Right-click: purple burst around the sword hand and a horizontal purple energy slash flies
-forward (3 blocks wide, up to 15 blocks), disappears on the first enemy (7 damage) or block.
-12 second cooldown. Tuning numbers are at the top of
-src/main/java/com/example/fantasyweapons/VoidSlash.java.
+Right-click: purple burst around the sword hand and a slightly 3D purple slash ring (made from your
+slash picture) flies forward (3 blocks wide, up to 15 blocks), disappears on the first enemy
+(7 damage) or block. 12 second cooldown.
+Tuning numbers are at the top of src/main/java/com/example/fantasyweapons/VoidSlash.java.
+To change the picture or how thick it is: replace tools/source/textures/void_slash.png (2:1 image) or
+edit the settings in tools/generate_effects.py, then run  python3 tools/generate_effects.py  and commit.
 
 VINE BOW ABILITY (all four bow looks)
 Hold right-click: the bow draws like a real bow for 1 second while green energy gathers, then it

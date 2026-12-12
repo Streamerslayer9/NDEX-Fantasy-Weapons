@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""
+Turns the effect pictures in tools/source/textures/ into slightly 3D models: every pixel becomes
+a small block, and brighter pixels are a little thicker than dark ones.
+
+    void_slash.png      -> sword slash       (models/item/void_slash.json)
+    mace_shockwave.png  -> mace shockwave    (models/item/mace_shockwave.json)
+
+Usage (repo root):  python3 tools/generate_effects.py        Needs: python3, numpy, pillow
+To change a picture, replace its file in tools/source/textures/ and run the script again.
+"""
+import json
+import os
+import numpy as np
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RES = os.path.join(ROOT, "src", "main", "resources", "assets", "fantasy_weapons")
+
+EFFECTS = [
+    # name, grid (w, h), colours, how to find the picture's shape, block thickness dark/bright (16 = 1 block)
+    dict(name="void_slash", grid=(128, 64), colors=14, mode="alpha", thin=1.5, thick=3.0),
+    dict(name="mace_shockwave", grid=(80, 80), colors=10, mode="luma", thin=1.5, thick=3.0),
+]
+
+
+def build(cfg):
+    name = cfg["name"]
+    gw, gh = cfg["grid"]
+    src = Image.open(os.path.join(ROOT, "tools", "source", "textures", name + ".png")).convert("RGBA")
+    if cfg["mode"] == "luma":
+        # black background: pad to a square, then the brightness decides what is solid
+        side = max(src.size)
+        sq = Image.new("RGBA", (side, side), (0, 0, 0, 255))
+        sq.paste(src, ((side - src.width) // 2, (side - src.height) // 2))
+        src = sq
+    small = src.resize((gw, gh), Image.BOX)
+    arr = np.array(small)
+    if cfg["mode"] == "luma":
+        opaque = arr[..., :3].astype(float).mean(axis=2) >= 45
+    else:
+        opaque = arr[..., 3] >= 110
+
+    rgb = Image.fromarray(np.where(opaque[..., None], arr[..., :3], 0).astype(np.uint8), "RGB")
+    q = rgb.quantize(colors=cfg["colors"], method=Image.Quantize.MEDIANCUT)
+    idx = np.array(q)
+    pal = np.array(q.getpalette()[: cfg["colors"] * 3]).reshape(-1, 3)
+    used = sorted({int(i) for i in idx[opaque]})
+    remap = {old: new for new, old in enumerate(used)}
+    colors = [tuple(int(v) for v in pal[i]) for i in used]
+
+    pal_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for n, c in enumerate(colors):
+        pal_img.putpixel((n % 16, n // 16), c + (255,))
+    pal_img.save(os.path.join(RES, "textures", "item", name + "_palette.png"))
+
+    lum = [0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] for c in colors]
+    lo, hi = min(lum), max(lum)
+    thick = [round((cfg["thin"] + (cfg["thick"] - cfg["thin"]) * ((l - lo) / (hi - lo + 1e-6))) * 4) / 4 for l in lum]
+
+    elements = []
+    for r in range(gh):
+        c = 0
+        while c < gw:
+            if not opaque[r, c]:
+                c += 1
+                continue
+            n = remap[int(idx[r, c])]
+            j = c
+            while j + 1 < gw and opaque[r, j + 1] and remap[int(idx[r, j + 1])] == n:
+                j += 1
+            half = thick[n] / 2.0
+            u, v = n % 16, n // 16
+            face = {"uv": [u, v, u + 1, v + 1], "texture": "#0"}
+            elements.append({
+                "from": [round(c * 16.0 / gw, 4), round(8 - half, 4), round(r * 16.0 / gh, 4)],
+                "to": [round((j + 1) * 16.0 / gw, 4), round(8 + half, 4), round((r + 1) * 16.0 / gh, 4)],
+                "faces": {k: dict(face) for k in ("north", "east", "south", "west", "up", "down")},
+            })
+            c = j + 1
+
+    model = {"textures": {"0": f"fantasy_weapons:item/{name}_palette",
+                          "particle": f"fantasy_weapons:item/{name}_palette"},
+             "elements": elements}
+    path = os.path.join(RES, "models", "item", name + ".json")
+    with open(path, "w") as fh:
+        json.dump(model, fh, separators=(",", ":"))
+        fh.write("\n")
+    with open(os.path.join(RES, "items", name + ".json"), "w") as fh:
+        json.dump({"model": {"type": "minecraft:model", "model": f"fantasy_weapons:item/{name}"}}, fh,
+                  separators=(",", ":"))
+        fh.write("\n")
+    print(f"{name}: {len(elements)} blocks, {len(colors)} colours, {os.path.getsize(path) // 1024} KB")
+
+
+if __name__ == "__main__":
+    for cfg in EFFECTS:
+        build(cfg)
