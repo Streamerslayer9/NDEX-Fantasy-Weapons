@@ -23,7 +23,9 @@ EFFECTS = [
     # plus its mirror image, meeting in the middle (see make_arch)
     dict(name="void_slash", grid=(192, 67), colors=14, mode="alpha", thin=1.5, thick=3.0,
          source="void_slash_crescent", arch=True),
-    dict(name="mace_shockwave", grid=(80, 80), colors=10, mode="luma", thin=1.5, thick=3.0),
+    # alpha = see-through amount (255 = solid); hidden faces between touching blocks are left out so the
+    # see-through blocks do not show their insides
+    dict(name="mace_shockwave", grid=(96, 96), colors=10, mode="luma", thin=1.5, thick=3.0, alpha=190),
 ]
 
 
@@ -69,12 +71,20 @@ def build(cfg):
 
     pal_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     for n, c in enumerate(colors):
-        pal_img.putpixel((n % 16, n // 16), c + (255,))
+        pal_img.putpixel((n % 16, n // 16), c + (cfg.get("alpha", 255),))
     pal_img.save(os.path.join(RES, "textures", "item", name + "_palette.png"))
 
     lum = [0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] for c in colors]
     lo, hi = min(lum), max(lum)
     thick = [round((cfg["thin"] + (cfg["thick"] - cfg["thin"]) * ((l - lo) / (hi - lo + 1e-6))) * 4) / 4 for l in lum]
+
+    # thickness of every cell (0 = empty), used to leave out faces hidden between touching blocks
+    cell_thick = np.zeros((gh, gw))
+    for r in range(gh):
+        for c in range(gw):
+            if opaque[r, c]:
+                cell_thick[r, c] = thick[remap[int(idx[r, c])]]
+    cull = "alpha" in cfg
 
     elements = []
     for r in range(gh):
@@ -90,10 +100,20 @@ def build(cfg):
             half = thick[n] / 2.0
             u, v = n % 16, n // 16
             face = {"uv": [u, v, u + 1, v + 1], "texture": "#0"}
+            t = thick[n]
+            sides = ["up", "down"]
+            if not (cull and r > 0 and (cell_thick[r - 1, c:j + 1] >= t).all()):
+                sides.append("north")
+            if not (cull and r + 1 < gh and (cell_thick[r + 1, c:j + 1] >= t).all()):
+                sides.append("south")
+            if not (cull and c > 0 and cell_thick[r, c - 1] >= t):
+                sides.append("west")
+            if not (cull and j + 1 < gw and cell_thick[r, j + 1] >= t):
+                sides.append("east")
             elements.append({
                 "from": [round(c * 16.0 / gw, 4), round(8 - half, 4), round(r * 16.0 / gh, 4)],
                 "to": [round((j + 1) * 16.0 / gw, 4), round(8 + half, 4), round((r + 1) * 16.0 / gh, 4)],
-                "faces": {k: dict(face) for k in ("north", "east", "south", "west", "up", "down")},
+                "faces": {k: dict(face) for k in sides},
             })
             c = j + 1
 
