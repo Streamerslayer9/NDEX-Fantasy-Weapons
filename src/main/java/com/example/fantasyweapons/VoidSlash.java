@@ -34,7 +34,7 @@ public final class VoidSlash {
     private static final float DAMAGE = 7.0f;          // 3.5 hearts
     private static final double DROP = 0.7;            // the ring flies this far below eye level
     private static final double IMAGE_WIDTH = 3.0;     // size of the picture in blocks (sideways)
-    private static final double IMAGE_DEPTH = 1.5;     // and front to back (the art is 2:1)
+    private static final double IMAGE_DEPTH = 1.69;    // and front to back (the art is about 1.8:1)
 
     private static int counter = 0;
 

@@ -10,58 +10,42 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Models-only showcase: every weapon is registered in four looks so they can be compared in game.
+ * NDEX Fantasy Weapons: five 3D weapons, each with its own right-click ability.
  *
- *   <weapon>_3d           3D model, no outline
- *   <weapon>_3d_outline   3D model, black outline
- *   <weapon>_2d           flat 2D sprite, no outline
- *   <weapon>_2d_outline   flat 2D sprite, black outline
+ *   violet_blade       Void Slash         12 s
+ *   spiked_mace        Earthbreaker Slam  20 s
+ *   golden_trident     Tidal Thrust       18 s
+ *   shadow_battle_axe  Crimson Cleave     16 s
+ *   vine_bow           Thornshot          15 s
  *
- * The models/textures are produced by tools/generate_variants.py.
+ * The item models are produced by tools/generate_weapons.py.
  */
 public class FantasyWeapons implements ModInitializer {
     public static final String MOD_ID = "fantasy_weapons";
 
-    private static final String[] WEAPONS = {
-            "violet_blade", "spiked_mace", "golden_trident",
-            "silver_battle_axe", "shadow_battle_axe", "vine_bow"
-    };
-    private static final String[] VARIANTS = {"3d", "3d_outline", "2d", "2d_outline"};
+    public static final Item VIOLET_BLADE = weapon("violet_blade");
+    public static final Item SPIKED_MACE = weapon("spiked_mace");
+    public static final Item GOLDEN_TRIDENT = weapon("golden_trident");
+    public static final Item SHADOW_BATTLE_AXE = weapon("shadow_battle_axe");
+    public static final Item VINE_BOW = weapon("vine_bow");
 
-    /** All 24 items, grouped weapon by weapon in the order 3D, 3D outline, 2D, 2D outline. */
-    public static final List<Item> ITEMS = registerAll();
+    private static final List<Item> ALL = List.of(
+            VIOLET_BLADE, SPIKED_MACE, GOLDEN_TRIDENT, SHADOW_BATTLE_AXE, VINE_BOW);
 
-    private static List<Item> registerAll() {
-        List<Item> items = new ArrayList<>();
-        for (String weapon : WEAPONS) {
-            for (String variant : VARIANTS) {
-                items.add(weapon(weapon + "_" + variant, weapon));
-            }
-        }
-        return items;
-    }
-
-    private static Item weapon(String name, String base) {
+    private static Item weapon(String name) {
         ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(MOD_ID, name));
         Item.Properties properties = new Item.Properties().setId(key).stacksTo(1);
-        Item item;
-        if (base.equals("spiked_mace")) {
-            item = new SpikedMaceItem(properties);
-        } else if (base.equals("violet_blade")) {
-            item = new VioletBladeItem(properties);
-        } else if (base.equals("silver_battle_axe") || base.equals("shadow_battle_axe")) {
-            item = new BattleAxeItem(properties);
-        } else if (base.equals("golden_trident")) {
-            item = new GoldenTridentItem(properties);
-        } else if (base.equals("vine_bow")) {
-            item = new VineBowItem(properties);
-        } else {
-            item = new Item(properties);
-        }
+        Item item = switch (name) {
+            case "violet_blade" -> new VioletBladeItem(properties);
+            case "spiked_mace" -> new SpikedMaceItem(properties);
+            case "golden_trident" -> new GoldenTridentItem(properties);
+            case "shadow_battle_axe" -> new BattleAxeItem(properties);
+            case "vine_bow" -> new VineBowItem(properties);
+            default -> new Item(properties);
+        };
         return Registry.register(BuiltInRegistries.ITEM, key, item);
     }
 
@@ -72,8 +56,9 @@ public class FantasyWeapons implements ModInitializer {
         Thornshot.init();
         CrimsonCleave.init();
         TidalThrust.init();
+
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.COMBAT).register(entries -> {
-            for (Item item : ITEMS) {
+            for (Item item : ALL) {
                 entries.accept(item);
             }
         });

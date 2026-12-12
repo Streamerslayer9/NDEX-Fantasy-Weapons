@@ -8,7 +8,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-/** Silver / Shadow Battle Axe. Right-click to use "Crimson Cleave" (see {@link CrimsonCleave}). */
+/** Shadow Battle Axe. Right-click to use "Crimson Cleave" (see {@link CrimsonCleave}). */
 public class BattleAxeItem extends Item {
     /** 16 seconds. */
     public static final int COOLDOWN_TICKS = 16 * 20;

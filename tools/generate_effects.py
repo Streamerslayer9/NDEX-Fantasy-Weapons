@@ -19,7 +19,7 @@ RES = os.path.join(ROOT, "src", "main", "resources", "assets", "fantasy_weapons"
 
 EFFECTS = [
     # name, grid (w, h), colours, how to find the picture's shape, block thickness dark/bright (16 = 1 block)
-    dict(name="void_slash", grid=(128, 64), colors=14, mode="alpha", thin=1.5, thick=3.0),
+    dict(name="void_slash", grid=(128, 72), colors=14, mode="alpha", thin=1.5, thick=3.0),
     dict(name="mace_shockwave", grid=(80, 80), colors=10, mode="luma", thin=1.5, thick=3.0),
 ]
 
