@@ -1,0 +1,243 @@
+package com.example.fantasyweapons;
+
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * "Earthbreaker Slam": hop up (charge), get driven back down with speed lines, then an
+ * anime-style impact: sonic rings, golden shockwave, ground cracks, light pillar and thunder.
+ * All the tuning numbers are at the top so they are easy to change.
+ */
+public final class MaceSlam {
+    // ---- tuning ----
+    private static final double HOP_SPEED = 0.85;      // upward launch speed (about 3-4 blocks high)
+    private static final int WINDUP_TICKS = 10;        // half a second in the air before the slam
+    private static final double SLAM_SPEED = 2.0;      // downward speed during the slam
+    private static final double RADIUS = 6.0;          // shockwave radius in blocks
+    private static final float DAMAGE = 8.0f;          // 4 hearts
+    private static final double KNOCKBACK = 1.2;       // horizontal push at point-blank range
+    private static final double KNOCKUP = 0.6;
+    private static final int RING_TICKS = 6;           // the ring grows 1 block per tick
+    private static final int TIMEOUT_TICKS = 80;       // safety: give up if the player never lands
+    private static final int CRACK_SPOKES = 10;        // ground cracks radiating from the impact
+
+    private static final class State {
+        int age = 0;
+        int ringAge = -1;          // -1 = not landed yet
+        double ix, iy, iz;         // impact position
+        BlockState ground = Blocks.STONE.defaultBlockState();
+    }
+
+    private static final Map<UUID, State> ACTIVE = new HashMap<>();
+
+    private MaceSlam() {
+    }
+
+    public static void init() {
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            Iterator<Map.Entry<UUID, State>> it = ACTIVE.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<UUID, State> entry = it.next();
+                ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+                if (player == null || !player.isAlive()) {
+                    it.remove();
+                    continue;
+                }
+                if (tick(player, entry.getValue())) {
+                    it.remove();
+                }
+            }
+        });
+
+        // The slam cancels the fall damage of its own landing.
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayer player
+                    && ACTIVE.containsKey(player.getUUID())
+                    && source.is(DamageTypeTags.IS_FALL)) {
+                return false;
+            }
+            return true;
+        });
+    }
+
+    /** Begins the ability. Returns false if the player is already mid-slam. */
+    public static boolean start(ServerPlayer player) {
+        if (ACTIVE.containsKey(player.getUUID())) {
+            return false;
+        }
+        ACTIVE.put(player.getUUID(), new State());
+        ServerLevel level = (ServerLevel) player.level();
+
+        // charge: lift off in a burst of golden light
+        player.setDeltaMovement(0.0, HOP_SPEED, 0.0);
+        player.hurtMarked = true;
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.MACE_SMASH_AIR, SoundSource.PLAYERS, 1.2f, 0.7f);
+        level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.1, player.getZ(),
+                25, 0.5, 0.05, 0.5, 0.08);
+        level.sendParticles(ParticleTypes.WAX_ON, player.getX(), player.getY() + 0.2, player.getZ(),
+                30, 0.5, 0.1, 0.5, 0.3);
+        return true;
+    }
+
+    /** Returns true when this player's slam is finished. */
+    private static boolean tick(ServerPlayer player, State s) {
+        ServerLevel level = (ServerLevel) player.level();
+        s.age++;
+
+        // aftermath: shockwave ring, cracks and dust keep spreading
+        if (s.ringAge >= 0) {
+            ringTick(level, s);
+            return s.ringAge >= RING_TICKS;
+        }
+
+        if (s.age > TIMEOUT_TICKS) {
+            return true;
+        }
+
+        if (s.age < WINDUP_TICKS) {
+            // charging: a golden spiral winds up around the player
+            for (int k = 0; k < 2; k++) {
+                double a = s.age * 0.9 + k * Math.PI;
+                double rr = 0.9;
+                level.sendParticles(ParticleTypes.WAX_ON,
+                        player.getX() + Math.cos(a) * rr, player.getY() + 0.2 + (s.age % 5) * 0.4,
+                        player.getZ() + Math.sin(a) * rr, 1, 0.0, 0.0, 0.0, 0.0);
+            }
+            level.sendParticles(ParticleTypes.END_ROD, player.getX(), player.getY() + 1.0, player.getZ(),
+                    1, 0.3, 0.5, 0.3, 0.02);
+            return false;
+        }
+
+        if (s.age == WINDUP_TICKS) {
+            level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.MACE_SMASH_AIR, SoundSource.PLAYERS, 1.2f, 0.5f);
+        }
+
+        // slam: keep driving straight down, with anime speed lines streaking above
+        player.setDeltaMovement(0.0, -SLAM_SPEED, 0.0);
+        player.hurtMarked = true;
+        for (int i = 0; i < 4; i++) {
+            level.sendParticles(ParticleTypes.END_ROD,
+                    player.getX(), player.getY() + 1.0 + i * 0.9, player.getZ(),
+                    2, 0.35, 0.1, 0.35, 0.0);
+        }
+        level.sendParticles(ParticleTypes.ELECTRIC_SPARK, player.getX(), player.getY() + 0.8, player.getZ(),
+                4, 0.4, 0.6, 0.4, 0.2);
+
+        if (s.age >= WINDUP_TICKS + 2 && player.onGround()) {
+            impact(player, level, s);
+        }
+        return false;
+    }
+
+    private static void ringTick(ServerLevel level, State s) {
+        s.ringAge++;
+        double r = s.ringAge;
+
+        // golden shockwave ring + bright white edge
+        int points = (int) Math.max(16, r * 12);
+        for (int i = 0; i < points; i++) {
+            double a = (Math.PI * 2.0 * i) / points;
+            double x = s.ix + Math.cos(a) * r;
+            double z = s.iz + Math.sin(a) * r;
+            level.sendParticles(ParticleTypes.WAX_ON, x, s.iy + 0.2, z, 1, 0.05, 0.05, 0.05, 0.0);
+            if (i % 3 == 0) {
+                level.sendParticles(ParticleTypes.END_ROD, x, s.iy + 0.3, z, 1, 0.0, 0.05, 0.0, 0.02);
+            }
+            if (i % 4 == 0) {
+                level.sendParticles(ParticleTypes.CLOUD, x, s.iy + 0.15, z, 1, 0.1, 0.02, 0.1, 0.03);
+            }
+        }
+
+        // cracks racing outward along the ground
+        for (int k = 0; k < CRACK_SPOKES; k++) {
+            double a = (Math.PI * 2.0 * k) / CRACK_SPOKES + (k % 2 == 0 ? 0.0 : 0.15);
+            double x = s.ix + Math.cos(a) * r;
+            double z = s.iz + Math.sin(a) * r;
+            level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, s.ground),
+                    x, s.iy + 0.1, z, 5, 0.1, 0.05, 0.1, 0.15);
+            level.sendParticles(ParticleTypes.ELECTRIC_SPARK, x, s.iy + 0.15, z, 2, 0.1, 0.05, 0.1, 0.1);
+        }
+    }
+
+    private static void impact(ServerPlayer player, ServerLevel level, State s) {
+        s.ix = player.getX();
+        s.iy = player.getY();
+        s.iz = player.getZ();
+        s.ringAge = 0;
+        player.resetFallDistance();
+
+        BlockState ground = level.getBlockState(BlockPos.containing(s.ix, s.iy - 0.5, s.iz));
+        if (!ground.isAir()) {
+            s.ground = ground;
+        }
+
+        // sound: crack of the ground, then thunder
+        level.playSound(null, s.ix, s.iy, s.iz, SoundEvents.MACE_SMASH_GROUND_HEAVY, SoundSource.PLAYERS, 2.0f, 0.7f);
+        level.playSound(null, s.ix, s.iy, s.iz, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 1.0f, 1.3f);
+        level.playSound(null, s.ix, s.iy, s.iz, SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 1.0f, 0.6f);
+
+        // the big flash: sonic rings and an explosion burst at the point of impact
+        level.sendParticles(ParticleTypes.SONIC_BOOM, s.ix, s.iy + 0.5, s.iz, 1, 0.0, 0.0, 0.0, 0.0);
+        level.sendParticles(ParticleTypes.SONIC_BOOM, s.ix, s.iy + 1.2, s.iz, 1, 0.0, 0.0, 0.0, 0.0);
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, s.ix, s.iy + 0.5, s.iz, 1, 0.0, 0.0, 0.0, 0.0);
+        level.sendParticles(ParticleTypes.FIREWORK, s.ix, s.iy + 0.3, s.iz, 50, 0.3, 0.2, 0.3, 0.35);
+
+        // light pillar shooting into the sky
+        for (int i = 0; i < 14; i++) {
+            level.sendParticles(ParticleTypes.END_ROD, s.ix, s.iy + i * 0.8, s.iz, 4, 0.2, 0.2, 0.2, 0.03);
+            level.sendParticles(ParticleTypes.WAX_ON, s.ix, s.iy + i * 0.8, s.iz, 3, 0.35, 0.2, 0.35, 0.0);
+        }
+
+        // ground chunks flung up around the player
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, s.ground),
+                s.ix, s.iy + 0.1, s.iz, 80, 1.5, 0.2, 1.5, 0.25);
+        level.sendParticles(ParticleTypes.CLOUD, s.ix, s.iy + 0.2, s.iz, 40, 1.2, 0.1, 1.2, 0.15);
+
+        // damage + knockback
+        DamageSource source = level.damageSources().playerAttack(player);
+        List<LivingEntity> targets = level.getEntitiesOfClass(LivingEntity.class,
+                player.getBoundingBox().inflate(RADIUS, 2.0, RADIUS),
+                e -> e != player && e.isAlive() && !e.isSpectator());
+        for (LivingEntity target : targets) {
+            double dx = target.getX() - s.ix;
+            double dz = target.getZ() - s.iz;
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist > RADIUS) {
+                continue;
+            }
+            target.hurtServer(level, source, DAMAGE);
+            double nx = dist < 1.0e-3 ? 0.0 : dx / dist;
+            double nz = dist < 1.0e-3 ? 0.0 : dz / dist;
+            double falloff = 1.0 - 0.5 * (dist / RADIUS);
+            Vec3 push = new Vec3(nx * KNOCKBACK * falloff, KNOCKUP, nz * KNOCKBACK * falloff);
+            target.setDeltaMovement(target.getDeltaMovement().add(push));
+            target.hurtMarked = true;
+            // hit burst on everything caught in the wave
+            level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.5,
+                    target.getZ(), 20, 0.3, 0.4, 0.3, 0.4);
+            level.sendParticles(ParticleTypes.ELECTRIC_SPARK, target.getX(), target.getY() + target.getBbHeight() * 0.5,
+                    target.getZ(), 10, 0.3, 0.4, 0.3, 0.3);
+        }
+    }
+}
