@@ -51,3 +51,15 @@ SOUNDS
 Every ability plays vanilla sounds at each stage (charge / release / travel / hit / end). They are all in the
 Sfx.play(...) / Sfx.later(...) lines inside each ability class - change the sound name, volume (1.0 = normal, above 1
 carries further) or pitch (0.5 = deeper, 2.0 = higher) there. Any vanilla sound name works, e.g. "entity.player.attack.sweep".
+
+DAMAGE AND RECIPES (balanced a little above netherite, for survival)
+   weapon              melee hit (hearts)     ability damage (hearts)        cooldown
+   violet_blade        9  (4.5)   1.6/s       14 (7)    first enemy hit       12 s
+   spiked_mace         9  (4.5)   0.8/s       16 (8)    everything in the blast 20 s
+   golden_trident      10 (5)     1.1/s       14 (7)    all enemies in the wave 18 s
+   shadow_battle_axe   11 (5.5)   1.0/s       15 (7.5)  everything the swing cuts 16 s
+   vine_bow            -  (no melee)          15 (7.5)  first enemy hit         15 s
+   (netherite for comparison: sword 8, axe 10, mace 6, vanilla trident 9)
+Melee numbers: top of FantasyWeapons.java. Ability damage: DAMAGE at the top of each ability class.
+Recipes (src/main/resources/data/fantasy_weapons/recipe/) are upgrade recipes: they use the matching netherite/vanilla
+weapon plus end-game materials, so they cost more than netherite gear.
