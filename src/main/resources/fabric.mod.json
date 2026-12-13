@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "NDEX Fantasy Weapons",
   "description": "Custom fantasy weapons with abilities.",
+  "icon": "assets/fantasy_weapons/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["com.example.fantasyweapons.FantasyWeapons"]
