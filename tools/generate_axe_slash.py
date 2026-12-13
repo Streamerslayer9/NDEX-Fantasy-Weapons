@@ -8,7 +8,9 @@ segmented axe slash (see SegmentedSlash.java).
   * Every sprite is cut out on its own and sorted by size:  large (the big crescents), medium (shards),
     small (fragments), tiny (the little dots).
   * Each sprite is shrunk to a crisp low-resolution pixel picture (hard edges, a few colours, on/off transparency)
-    and written as its own texture + flat model + item definition:
+    and written as its own texture + 3D model + item definition. The model is NOT a flat card: every pixel becomes a
+    small block (see extrude), thicker in the middle of the shape and in the bright pixels, thin at the edges - the
+    same idea as the other effects (tools/generate_effects.py):
         textures/item/axe_slash/<name>.png   models/item/<name>.json   items/<name>.json
   * SlashSprites.java is written with the model names, real-world sizes and the angle each sprite has to be
     turned so that its long side follows the swing.
@@ -28,12 +30,13 @@ RES = os.path.join(ROOT, "src", "main", "resources", "assets", "fantasy_weapons"
 JAVA = os.path.join(ROOT, "src", "main", "java", "com", "example", "fantasyweapons", "SlashSprites.java")
 SHEET = os.path.join(ROOT, "tools", "source", "textures", "red_slash_sheet_v2.png")
 
-# tier: (how many sprites to keep, shrink factor, palette colours, "pixel scale" - 1.0 = one texture pixel is 1/16 block)
+# tier: (how many sprites to keep, shrink factor, palette colours, "pixel scale" - 1.0 = one texture pixel is 1/16 block,
+#        thin/thick = how deep the 3D blocks are at the edge / in the middle, counted in texture pixels)
 TIERS = {
-    "large":  dict(keep=4,  shrink=8, colors=14, scale=1.0, align=False),
-    "medium": dict(keep=14, shrink=6, colors=10, scale=1.0, align=True),
-    "small":  dict(keep=14, shrink=4, colors=8,  scale=1.0, align=True),
-    "tiny":   dict(keep=8,  shrink=3, colors=5,  scale=1.6, align=False),
+    "large":  dict(keep=4,  shrink=8, colors=14, scale=1.0, align=False, thin=1.5, thick=7.0),
+    "medium": dict(keep=14, shrink=6, colors=10, scale=1.0, align=True,  thin=1.5, thick=5.5),
+    "small":  dict(keep=14, shrink=4, colors=8,  scale=1.0, align=True,  thin=1.5, thick=4.0),
+    "tiny":   dict(keep=8,  shrink=3, colors=5,  scale=1.6, align=False, thin=1.5, thick=3.0),
 }
 
 
@@ -115,18 +118,69 @@ def shrink(s, cfg):
     return Image.fromarray(img, "RGBA"), side
 
 
-def write_model(name):
-    face = {"uv": [0, 0, 16, 16], "texture": "#0"}
-    back = {"uv": [0, 16, 16, 0], "texture": "#0"}   # same pixel on both sides (a flat card seen from either side)
+def extrude(img, thin, thick):
+    """3D model elements for a sprite: one block per pixel (neighbours of the same colour and depth are joined).
+
+    The block grid is the sprite's own pixel grid laid flat in the X/Z plane (like the old flat card), and every block
+    is pushed out up AND down from the middle plane (Y = 8). Depth of a pixel = how far it is from the shape's edge
+    (so a crescent gets a rounded, chunky middle and thin sharp edges) mixed with how bright its colour is.
+    The depth is counted in texture pixels, so the display must scale Y by the same factor as X and Z (SegmentedSlash does).
+    """
+    a = np.array(img)
+    h, w = a.shape[:2]
+    opaque = a[..., 3] > 0
+    dist = ndi.distance_transform_edt(np.pad(opaque, 1))[1:-1, 1:-1]
+    edge = np.clip((dist - 0.5) / max(1.0, min(dist.max(), 3.5)), 0.0, 1.0)
+    lum = 0.3 * a[..., 0] + 0.59 * a[..., 1] + 0.11 * a[..., 2]
+    lo, hi = lum[opaque].min(), lum[opaque].max()
+    bright = (lum - lo) / (hi - lo + 1e-6)
+    depth = thin + (thick - thin) * (0.7 * edge + 0.3 * bright)
+    depth = np.where(opaque, np.round(depth * 2.0) / 2.0, 0.0)          # steps of half a pixel
+    colour = (a[..., 0].astype(int) << 16) | (a[..., 1].astype(int) << 8) | a[..., 2].astype(int)
+
+    p = 16.0 / w                                                        # one pixel in model units
+    elements = []
+    for r in range(h):
+        c = 0
+        while c < w:
+            if not opaque[r, c]:
+                c += 1
+                continue
+            j = c
+            while j + 1 < w and opaque[r, j + 1] and colour[r, j + 1] == colour[r, c] and depth[r, j + 1] == depth[r, c]:
+                j += 1
+            d = depth[r, c]
+            half = d * p / 2.0
+            sides = ["up", "down"]
+            if not (r > 0 and (depth[r - 1, c:j + 1] >= d).all()):
+                sides.append("north")
+            if not (r + 1 < h and (depth[r + 1, c:j + 1] >= d).all()):
+                sides.append("south")
+            if not (c > 0 and depth[r, c - 1] >= d):
+                sides.append("west")
+            if not (j + 1 < w and depth[r, j + 1] >= d):
+                sides.append("east")
+            eps = 0.04 * p                                              # keep the sample inside its own pixel
+            uv = [round(c * p + eps, 4), round(r * p + eps, 4), round((c + 1) * p - eps, 4), round((r + 1) * p - eps, 4)]
+            elements.append({
+                "from": [round(c * p, 4), round(8.0 - half, 4), round(r * p, 4)],
+                "to": [round((j + 1) * p, 4), round(8.0 + half, 4), round((r + 1) * p, 4)],
+                "faces": {k: {"uv": list(uv), "texture": "#0"} for k in sides},
+            })
+            c = j + 1
+    return elements
+
+
+def write_model(name, img, cfg):
     model = {"textures": {"0": f"fantasy_weapons:item/axe_slash/{name}", "particle": f"fantasy_weapons:item/axe_slash/{name}"},
-             "elements": [{"from": [0, 8, 0], "to": [16, 8, 16], "shade": False,
-                           "faces": {"up": face, "down": back}}]}
+             "elements": extrude(img, cfg["thin"], cfg["thick"])}
     with open(os.path.join(RES, "models", "item", name + ".json"), "w") as fh:
         json.dump(model, fh, separators=(",", ":"))
         fh.write("\n")
     with open(os.path.join(RES, "items", name + ".json"), "w") as fh:
         json.dump({"model": {"type": "minecraft:model", "model": f"fantasy_weapons:item/{name}"}}, fh, separators=(",", ":"))
         fh.write("\n")
+    return len(model["elements"])
 
 
 def main():
@@ -142,7 +196,7 @@ def main():
             name = f"slash_{tier}_{i}"
             img, side = shrink(s, cfg)
             img.save(os.path.join(RES, "textures", "item", "axe_slash", name + ".png"))
-            write_model(name)
+            n_el = write_model(name, img, cfg)
             axis = axis_angle(s["mask"]) if cfg["align"] else 0.0
             rows.append((name, side / 16.0 * cfg["scale"], axis))
         table[tier] = rows
