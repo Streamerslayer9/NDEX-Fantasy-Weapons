@@ -121,6 +121,12 @@ public final class VoidSlash {
         level.sendParticles(ParticleTypes.WITCH, hand.x, hand.y, hand.z, 10, 0.3, 0.3, 0.3, 0.05);
         level.sendParticles(ParticleTypes.REVERSE_PORTAL, hand.x, hand.y, hand.z, 8, 0.25, 0.25, 0.25, 0.1);
         BLADE_GLOW.put(player.getUUID(), BLADE_GLOW_TICKS);
+
+        // sound: a heavy sweep of the blade, a low void whoosh, the rift opening, a deep hum as the energy leaves
+        Sfx.play(level, "entity.player.attack.sweep", hand, 1.4f, 0.6f);
+        Sfx.play(level, "entity.enderman.teleport", hand, 1.1f, 0.5f);
+        Sfx.later(level, 2, "entity.warden.sonic_boom", hand, 0.35f, 1.8f);
+        Sfx.later(level, 3, "block.amethyst_block.resonate", hand, 0.9f, 0.5f);
     }
 
     /** Purple particles streaming along the sword in the player's hand (it follows the player). */
@@ -186,6 +192,14 @@ public final class VoidSlash {
 
         trail(s);
 
+        // sound travelling with the slash: a low whoosh and a void hum that follow it
+        if (s.age % 3 == 0) {
+            Sfx.play(s.level, "entity.phantom.flap", s.pos, 0.6f, 0.5f);
+        }
+        if (s.age % 6 == 1) {
+            Sfx.play(s.level, "block.respawn_anchor.ambient", s.pos, 0.7f, 1.5f);
+        }
+
         // first enemy touched (inside the arch's footprint)
         AABB box = new AABB(s.pos, s.pos).inflate(HALF_WIDTH + 0.5, HALF_HEIGHT, HALF_WIDTH + 0.5);
         LivingEntity hit = null;
@@ -207,6 +221,8 @@ public final class VoidSlash {
         if (hit != null) {
             DamageSource source = s.level.damageSources().playerAttack(owner);
             hit.hurtServer(s.level, source, DAMAGE);
+            Sfx.play(s.level, "entity.player.attack.crit", s.pos, 1.2f, 0.7f);
+            Sfx.play(s.level, "entity.enderman.hurt", s.pos, 0.8f, 0.6f);
             puff(s, s.pos);
             finish(s);
             return true;
@@ -243,6 +259,9 @@ public final class VoidSlash {
 
     /** The slash disappears in a purple puff. */
     private static void puff(Slash s, Vec3 p) {
+        // the energy collapses with a low void pop
+        Sfx.play(s.level, "block.respawn_anchor.deplete", p, 0.9f, 1.3f);
+        Sfx.play(s.level, "entity.enderman.teleport", p, 0.8f, 0.7f);
         s.level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.x, p.y, p.z, 40, 1.2, 0.4, 1.2, 0.15);
         s.level.sendParticles(ParticleTypes.WITCH, p.x, p.y, p.z, 30, 1.2, 0.3, 1.2, 0.05);
     }

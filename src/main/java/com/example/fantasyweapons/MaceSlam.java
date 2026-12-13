@@ -102,6 +102,11 @@ public final class MaceSlam {
         player.hurtMarked = true;
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.MACE_SMASH_AIR, SoundSource.PLAYERS, 1.2f, 0.7f);
+        // heavy armour-like clank as the mace is hefted, then a rising power charge while it hangs in the air
+        Vec3 here = new Vec3(player.getX(), player.getY() + 1.0, player.getZ());
+        Sfx.play(level, "item.armor.equip_netherite", here, 1.2f, 0.7f);
+        Sfx.later(level, 2, "block.beacon.power_select", here, 0.9f, 0.6f);
+        Sfx.later(level, 6, "block.beacon.activate", here, 0.8f, 1.5f);
         level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.1, player.getZ(),
                 25, 0.5, 0.05, 0.5, 0.08);
         level.sendParticles(ParticleTypes.WAX_ON, player.getX(), player.getY() + 0.2, player.getZ(),
@@ -141,6 +146,8 @@ public final class MaceSlam {
         if (s.age == WINDUP_TICKS) {
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
                     SoundEvents.MACE_SMASH_AIR, SoundSource.PLAYERS, 1.2f, 0.5f);
+            // the dive: a deep falling rush
+            Sfx.play(level, "entity.ender_dragon.flap", new Vec3(player.getX(), player.getY() + 1.0, player.getZ()), 1.2f, 0.5f);
         }
 
         // slam: keep driving straight down, with anime speed lines streaking above
@@ -273,6 +280,13 @@ public final class MaceSlam {
         level.playSound(null, s.ix, s.iy, s.iz, SoundEvents.MACE_SMASH_GROUND_HEAVY, SoundSource.PLAYERS, 2.0f, 0.7f);
         level.playSound(null, s.ix, s.iy, s.iz, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 1.0f, 1.3f);
         level.playSound(null, s.ix, s.iy, s.iz, SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 1.0f, 0.6f);
+        // rock breaking and a booming blast under the golden shockwave
+        Vec3 at = new Vec3(s.ix, s.iy + 0.3, s.iz);
+        Sfx.play(level, "entity.generic.explode", at, 1.6f, 0.7f);
+        Sfx.play(level, "block.stone.break", at, 2.0f, 0.5f);
+        Sfx.later(level, 2, "block.deepslate.break", at, 1.6f, 0.6f);
+        Sfx.later(level, 3, "block.gravel.break", at, 1.4f, 0.7f);
+        Sfx.later(level, 4, "block.beacon.deactivate", at, 1.0f, 1.2f);
 
         // the big flash: sonic rings and an explosion burst at the point of impact
         level.sendParticles(ParticleTypes.SONIC_BOOM, s.ix, s.iy + 0.5, s.iz, 1, 0.0, 0.0, 0.0, 0.0);
@@ -310,6 +324,8 @@ public final class MaceSlam {
             Vec3 push = new Vec3(nx * KNOCKBACK * falloff, KNOCKUP, nz * KNOCKBACK * falloff);
             target.setDeltaMovement(target.getDeltaMovement().add(push));
             target.hurtMarked = true;
+            Sfx.play(level, "entity.player.attack.knockback", target.position(), 1.2f, 0.7f);
+            Sfx.play(level, "entity.iron_golem.damage", target.position(), 1.0f, 0.6f);
             // hit burst on everything caught in the wave
             level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.5,
                     target.getZ(), 20, 0.3, 0.4, 0.3, 0.4);

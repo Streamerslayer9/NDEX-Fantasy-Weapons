@@ -13,7 +13,6 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -24,13 +23,11 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  *  1. pull back   the axe is pulled back and held in place; a short red glow (red_glow) flashes at the
  *                 axe head with a few red sparks - brief, not constant
- *  2. swing       a big red crescent slash (red_slash_0 ... red_slash_7) sweeps along the real diagonal path
- *                 of the axe, from upper right to lower left. It is NOT shown all at once: it is cut into
- *                 sections that are drawn in one after another behind the axe (tail first, head last) and
- *                 then fade away in the same order
- *  3. afterimage  smaller red streaks (red_afterimage) and fragments (red_particles) are left behind
- *                 the slash; each one fades on its own
- *  4. hit         a red impact burst (red_impact) on everything the swing cuts
+ *  2. swing       the axe sweeps along its real diagonal path, from upper right to lower left, and a big red
+ *                 slash is built behind it out of many separate sprites (crescents, shards, fragments, specks),
+ *                 spawned one after another along the path and fading away independently. That effect lives in
+ *                 {@link SegmentedSlash}; this class only tells it where the swing is and when each tick happens
+ *  3. hit         a red impact burst (red_impact) on everything the swing cuts
  *
  * Tuning numbers are at the top.
  */
@@ -48,11 +45,6 @@ public final class CrimsonCleave {
     // ---- effects ----
     private static final int GLOW_FROM = 5;            // the glow appears at this windup tick (brief)
     private static final double GLOW_SIZE = 1.7;       // blocks across at its biggest
-    private static final double SLASH_WIDTH = 4.6;     // size of the crescent picture in blocks
-    private static final double SLASH_DEPTH = SLASH_WIDTH * 45.0 / 96.0;
-    private static final double AFTERIMAGE_LENGTH = 2.4;
-    private static final int SLASH_SECTIONS = 8;       // pieces the slash is drawn in; must match `slices` in tools/generate_effects.py
-    private static final double SECTION_POP = 0.75;    // a new piece starts this size and grows to full size
 
     private static final DustParticleOptions RED = new DustParticleOptions(0xE01010, 1.3f);
 
@@ -61,9 +53,8 @@ public final class CrimsonCleave {
         int age = 0;
         Vec3 f, r, u, d, n;                  // swing frame: forward, right, up, diagonal (up-right), plane normal
         Vec3 pivot;                          // where the swing is centred
-        String glowTag, slashTag;            // slashTag is shared by every section of the slash
-        double[] slashQ;
-        int sections = 0;                    // how many sections of the slash are on screen so far
+        String glowTag;
+        SegmentedSlash.Session slash;        // the segmented slash of this swing
         final Set<UUID> hit = new HashSet<>();
     }
 
@@ -105,8 +96,8 @@ public final class CrimsonCleave {
         if (s.glowTag != null) {
             Fx.kill(s.level, s.glowTag);
         }
-        if (s.slashTag != null) {
-            Fx.kill(s.level, s.slashTag);
+        if (s.slash != null) {
+            s.slash.cancel();
         }
     }
 
@@ -129,12 +120,6 @@ public final class CrimsonCleave {
         return s.f.scale(Math.cos(a)).add(s.d.scale(Math.sin(a)));
     }
 
-    /** Direction the axe is moving at that angle (the swing goes from + toward -). */
-    private static Vec3 heading(State s, double deg) {
-        double a = Math.toRadians(deg);
-        return s.f.scale(Math.sin(a)).subtract(s.d.scale(Math.cos(a)));
-    }
-
     /** Returns true when this swing is finished. */
     private static boolean tick(ServerPlayer player, State s) {
         ServerLevel level = s.level;
@@ -149,6 +134,17 @@ public final class CrimsonCleave {
 
             Vec3 head = axeHead(player);
             ThreadLocalRandom rng = ThreadLocalRandom.current();
+
+            // sound: heavy metal dragged back, then a red heat building in the blade
+            if (s.age == 1) {
+                Sfx.play(level, "item.axe.scrape", head, 1.2f, 0.6f);
+                Sfx.play(level, "item.armor.equip_iron", head, 1.0f, 0.7f);
+            }
+            if (s.age == GLOW_FROM) {
+                Sfx.play(level, "item.firecharge.use", head, 1.0f, 0.6f);
+                Sfx.play(level, "block.respawn_anchor.charge", head, 0.9f, 1.4f);
+                Sfx.play(level, "entity.blaze.ambient", head, 0.7f, 0.5f);
+            }
 
             // a few small red sparks near the axe head
             level.sendParticles(RED, head.x, head.y, head.z, 2, 0.25, 0.25, 0.25, 0.0);
@@ -184,13 +180,12 @@ public final class CrimsonCleave {
             return false;
         }
 
-        // ===== 2 + 3. the swing, its afterimage, and the hits =====
+        // ===== 2 + 3. the swing (segmented slash) and the hits =====
         int k = s.age - WINDUP_TICKS - 1;
         double per = (2.0 * ARC_DEGREES) / SWING_TICKS;
         double a0 = ARC_DEGREES - per * k;
         double a1 = a0 - per;
         Vec3 o = center(player);
-        ThreadLocalRandom rng = ThreadLocalRandom.current();
 
         if (k == 0) {
             // the glow ends as the swing starts
@@ -199,83 +194,28 @@ public final class CrimsonCleave {
                         Fx.tf(Fx.NO_ROTATION, GLOW_SIZE * 1.3, GLOW_SIZE * 1.3, GLOW_SIZE * 1.3, Vec3.ZERO));
                 Fx.killLater(level, 3, s.glowTag);
             }
-            s.slashTag = Fx.newTag("axe_slash");
-            s.slashQ = slashRotation(s, a0, null);
+            // sound: the powerful diagonal cut - a deep whoosh, a hard strike and a ringing metal edge
+            Vec3 start = s.pivot.add(outward(s, ARC_DEGREES).scale(REACH * 0.6));
+            Sfx.play(level, "entity.player.attack.sweep", start, 1.5f, 0.5f);
+            Sfx.play(level, "entity.ender_dragon.flap", start, 1.0f, 0.6f);
+            Sfx.play(level, "entity.player.attack.strong", start, 1.3f, 0.7f);
+            Sfx.later(level, 2, "block.grindstone.use", s.pivot.add(outward(s, 0.0).scale(REACH * 0.6)), 0.7f, 1.7f);
+            Sfx.later(level, 4, "item.trident.riptide_1", s.pivot.add(outward(s, -ARC_DEGREES).scale(REACH * 0.6)), 0.8f, 1.5f);
+            s.slash = new SegmentedSlash.Session(level,
+                    new SegmentedSlash.Swing(s.pivot, s.f, s.d, s.n, REACH, ARC_DEGREES, SWING_TICKS));
         }
 
-        // The slash is drawn in section by section while the axe comes down: the tail (the part where the swing
-        // started, upper right) shows up first and every tick the next piece is added behind the axe, until the
-        // head (lower left) is there. By the last tick of the swing all sections are on screen.
-        int wanted = (int) Math.ceil((k + 1) * (double) SLASH_SECTIONS / SWING_TICKS);
-        while (s.sections < wanted) {
-            String own = s.slashTag + "_" + s.sections;
-            Fx.summon(level, List.of(s.slashTag, own), "red_slash_" + s.sections, s.pivot,
-                    slashTransform(s, a0, s.slashQ, SECTION_POP), false, false);
-            s.sections++;
-        }
+        // the slash pieces for this stretch of the arc appear (each fades on its own afterwards)
+        s.slash.tick(k);
 
-        // all the sections that are out follow the axe together (and the new ones grow to full size)
-        s.slashQ = slashRotation(s, a1, s.slashQ);
-        Fx.animateAllLater(level, 1, s.slashTag, 1, slashTransform(s, a1, s.slashQ, 1.0));
-        if (k == SWING_TICKS - 1) {
-            // after the swing the slash shrinks and goes out in the same order it appeared: tail first
-            double[] qEnd = s.slashQ;
-            Fx.animateAllLater(level, 3, s.slashTag, 3, slashTransform(s, a1, qEnd, 0.3));
-            for (int i = 0; i < SLASH_SECTIONS; i++) {
-                Fx.killLater(level, 4 + i / 2, s.slashTag + "_" + i);
-            }
-        }
-
-        // afterimage: smaller streaks left behind the slash, each fading on its own
-        afterimage(level, s, a0 + 14.0, REACH - 0.7, AFTERIMAGE_LENGTH);
-        afterimage(level, s, a0 + 22.0, REACH - 1.7, AFTERIMAGE_LENGTH * 0.75);
-        // and a few scattered red fragments
-        for (int i = 0; i < 2; i++) {
-            Vec3 at = s.pivot.add(outward(s, a0 + rng.nextDouble(0.0, 16.0)).scale(REACH - rng.nextDouble(0.0, 1.5)));
-            fragment(level, at, rng, 0.9, 0.6);
-        }
         Vec3 tip = s.pivot.add(outward(s, a0).scale(REACH));
         level.sendParticles(ParticleTypes.CRIT, tip.x, tip.y, tip.z, 2, 0.1, 0.1, 0.1, 0.1);
-        level.sendParticles(RED, tip.x, tip.y, tip.z, 3, 0.2, 0.2, 0.2, 0.0);
 
         damage(player, level, s, o, a0, a1);
         return k >= SWING_TICKS - 1;
     }
 
-    // ---------------------------------------------------------------- pictures
-
-    /**
-     * Orientation of the crescent when the axe is at the given angle: the curve bulges outward along the
-     * swing, its thick end leads, and the picture lies in the swing's plane.
-     */
-    private static double[] slashRotation(State s, double deg, double[] prev) {
-        Vec3 u = outward(s, deg);
-        Vec3 down = heading(s, deg).scale(-1.0);       // the picture's "down"
-        Vec3 normal = down.cross(u);
-        return Fx.sameSide(prev, Fx.frame(u, normal, down));
-    }
-
-    private static String slashTransform(State s, double deg, double[] q, double sizeFactor) {
-        // the picture's centre sits so that its outer edge is REACH blocks from the pivot
-        double offset = REACH - SLASH_WIDTH * sizeFactor * 0.5;
-        Vec3 t = outward(s, deg).scale(offset);
-        return Fx.tf(q, SLASH_WIDTH * sizeFactor, 1.0, SLASH_DEPTH * sizeFactor, t);
-    }
-
-    /** A streak of red energy hanging behind the slash that slides back, shrinks and goes. */
-    private static void afterimage(ServerLevel level, State s, double deg, double radius, double length) {
-        Vec3 along = heading(s, deg);
-        Vec3 c0 = along.scale(-1.0);                    // the streak's body trails behind the axe
-        Vec3 c1 = s.n;
-        Vec3 c2 = c0.cross(c1);
-        double[] q = Fx.frame(c0, c1, c2);
-        double width = length * 27.0 / 64.0;
-        Vec3 at = s.pivot.add(outward(s, deg).scale(radius));
-        String tag = Fx.newTag("axe_after");
-        Fx.summon(level, tag, "red_afterimage", at, Fx.tf(q, length, 1.0, width, Vec3.ZERO), false, false);
-        Fx.animateLater(level, 1, tag, 6, Fx.tf(q, length * 0.25, 1.0, width * 0.4, along.scale(-1.2)));
-        Fx.killLater(level, 8, tag);
-    }
+    // ---------------------------------------------------------------- pictures (windup glow, sparks, hit burst)
 
     /** A cluster of red fragments (always facing the camera) that drifts, shrinks and goes. */
     private static void fragment(ServerLevel level, Vec3 at, ThreadLocalRandom rng, double size, double endSize) {
@@ -319,6 +259,9 @@ public final class CrimsonCleave {
             }
             s.hit.add(e.getUUID());
             e.hurtServer(level, source, DAMAGE);
+            Sfx.play(level, "entity.player.attack.crit", e.position(), 1.3f, 0.8f);
+            Sfx.play(level, "entity.player.attack.strong", e.position(), 1.1f, 0.7f);
+            Sfx.play(level, "block.anvil.land", e.position(), 0.5f, 1.6f);
             Vec3 flat = new Vec3(s.f.x, 0.0, s.f.z);
             flat = flat.lengthSqr() < 1.0e-4 ? Vec3.ZERO : flat.normalize();
             e.setDeltaMovement(e.getDeltaMovement().add(flat.x * KNOCKBACK, KNOCKUP, flat.z * KNOCKBACK));

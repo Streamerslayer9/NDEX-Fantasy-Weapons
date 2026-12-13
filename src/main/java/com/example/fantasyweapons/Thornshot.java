@@ -138,6 +138,21 @@ public final class Thornshot {
         c.lastSeen = Fx.now();
         c.age++;
 
+        // sound: the string creaks as it is drawn, nature energy gathers - leaves rustling, soft chimes rising with the charge
+        if (c.age == 1) {
+            Sfx.play(level, "item.crossbow.loading_start", head, 1.0f, 0.9f);
+            Sfx.later(level, 2, "block.azalea_leaves.step", center, 1.0f, 0.8f);
+        }
+        if (c.age % 4 == 0) {
+            Sfx.play(level, "block.amethyst_block.chime", head, 0.8f, 0.8f + 0.9f * (float) p);
+        }
+        if (c.age % 5 == 3) {
+            Sfx.play(level, "block.vine.step", center, 0.8f, 1.0f);
+        }
+        if (c.age == 12) {
+            Sfx.play(level, "item.crossbow.loading_middle", head, 0.9f, 1.0f);
+        }
+
         // the rings and the swirl follow the bow every tick
         Fx.teleport(level, c.ringA, center);
         Fx.teleport(level, c.ringB, center);
@@ -261,6 +276,11 @@ public final class Thornshot {
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
+        // the release: a sharp bowstring snap, a burst of leaves and a bright magical ring
+        Sfx.play(level, "item.crossbow.shoot", burstAt, 1.2f, 1.1f);
+        Sfx.play(level, "block.grass.break", burstAt, 1.2f, 1.2f);
+        Sfx.play(level, "block.cherry_leaves.break", burstAt, 1.0f, 1.3f);
+        Sfx.later(level, 1, "block.amethyst_cluster.break", burstAt, 0.9f, 1.4f);
     }
 
     // ================================================================= 4: flight and trail
@@ -302,10 +322,20 @@ public final class Thornshot {
             if (hit != null) {
                 DamageSource source = b.level.damageSources().playerAttack(owner);
                 hit.hurtServer(b.level, source, DAMAGE);
+                Sfx.play(b.level, "entity.arrow.hit_player", b.pos, 1.0f, 1.2f);
+                Sfx.play(b.level, "entity.player.attack.crit", b.pos, 0.9f, 1.3f);
                 puff(b, b.pos);
                 finish(b);
                 return true;
             }
+        }
+
+        // sound: a leafy rustle and a faint glassy whistle follow the arrow
+        if (b.age % 3 == 0) {
+            Sfx.play(b.level, "block.azalea_leaves.hit", b.pos, 0.7f, 1.4f);
+        }
+        if (b.age % 4 == 1) {
+            Sfx.play(b.level, "block.amethyst_block.chime", b.pos, 0.5f, 1.6f);
         }
 
         // trail: short streaks left hanging along the path that shrink away
@@ -361,6 +391,10 @@ public final class Thornshot {
     }
 
     private static void puff(Bolt b, Vec3 p) {
+        // the energy bursts into leaves
+        Sfx.play(b.level, "block.azalea_leaves.break", p, 1.1f, 1.0f);
+        Sfx.play(b.level, "block.moss.break", p, 1.0f, 1.2f);
+        Sfx.play(b.level, "entity.arrow.hit", p, 0.8f, 1.3f);
         b.level.sendParticles(ParticleTypes.HAPPY_VILLAGER, p.x, p.y, p.z, 20, 0.35, 0.35, 0.35, 0.1);
         b.level.sendParticles(ParticleTypes.COMPOSTER, p.x, p.y, p.z, 15, 0.3, 0.3, 0.3, 0.05);
     }

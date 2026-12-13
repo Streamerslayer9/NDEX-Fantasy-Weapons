@@ -155,6 +155,19 @@ public final class TidalThrust {
         double p = Math.min(1.0, w.age / (double) WINDUP_TICKS);
         ThreadLocalRandom rng = ThreadLocalRandom.current();
 
+        // sound: water gathering - a rising riptide charge, then bubbling swirls while it builds
+        if (w.age == 1) {
+            Sfx.play(level, "item.trident.riptide_1", hand, 1.1f, 0.9f);
+            Sfx.later(level, 1, "block.conduit.activate", hand, 0.9f, 1.4f);
+            Sfx.later(level, 3, "ambient.underwater.enter", hand, 0.8f, 1.2f);
+        }
+        if (w.age % 3 == 0) {
+            Sfx.play(level, "block.bubble_column.upwards_inside", hand, 0.7f, 0.8f + 0.6f * (float) p);
+        }
+        if (w.age == WINDUP_TICKS - 3) {
+            Sfx.play(level, "item.trident.riptide_3", hand, 0.9f, 1.3f);
+        }
+
         // ----- the water ring and swirl appear around the trident
         if (w.ring == null) {
             w.ring = Fx.newTag("tri_ring");
@@ -212,6 +225,10 @@ public final class TidalThrust {
         Fx.killLater(level, 4, w.swirl);
 
         Vec3 tip = center(player).add(f.scale(1.6));
+        // sound: the thrust - a trident throw and a big rush of water
+        Sfx.play(level, "item.trident.throw", tip, 1.4f, 0.8f);
+        Sfx.play(level, "entity.player.splash.high_speed", tip, 1.3f, 0.9f);
+        Sfx.later(level, 1, "item.trident.riptide_2", tip, 1.1f, 1.0f);
         thrustStreak(level, tip, f);
         level.sendParticles(ParticleTypes.SPLASH, tip.x, tip.y, tip.z, 25, 0.4, 0.4, 0.4, 0.2);
         level.sendParticles(BLUE, tip.x, tip.y, tip.z, 15, 0.4, 0.4, 0.4, 0.0);
@@ -329,6 +346,13 @@ public final class TidalThrust {
         }
 
         draw(w);
+        // the rolling wave: flowing water that travels with it
+        if (w.age % 3 == 0) {
+            Sfx.play(w.level, "entity.player.swim", w.pos, 0.9f, 0.6f);
+        }
+        if (w.age % 5 == 1) {
+            Sfx.play(w.level, "block.water.ambient", w.pos, 1.0f, 1.0f);
+        }
         if (w.age % 2 == 0) {
             ribbon(w, ThreadLocalRandom.current());
         }
@@ -387,6 +411,8 @@ public final class TidalThrust {
             flat = flat.lengthSqr() < 1.0e-4 ? Vec3.ZERO : flat.normalize();
             e.setDeltaMovement(e.getDeltaMovement().add(flat.x * PUSH, PUSH_UP, flat.z * PUSH));
             e.hurtMarked = true;
+            Sfx.play(w.level, "item.trident.hit", e.position(), 1.2f, 0.9f);
+            Sfx.play(w.level, "entity.generic.splash", e.position(), 1.2f, 0.8f);
             splashPicture(w.level, new Vec3(e.getX(), e.getY() + e.getBbHeight() * 0.5, e.getZ()), 2.0);
             w.level.sendParticles(ParticleTypes.SPLASH, e.getX(), e.getY() + e.getBbHeight() * 0.5, e.getZ(),
                     25, 0.3, 0.4, 0.3, 0.2);
@@ -398,6 +424,11 @@ public final class TidalThrust {
     /** The wave ends in a splash. */
     private static void splash(Wave w, Vec3 p) {
         removeWave(w);
+        // the wave crashes: a splash, bubbles popping
+        Sfx.play(w.level, "entity.generic.splash", p, 1.5f, 0.7f);
+        Sfx.play(w.level, "entity.dolphin.splash", p, 1.2f, 0.8f);
+        Sfx.later(w.level, 2, "block.bubble_column.bubble_pop", p, 1.0f, 1.0f);
+        Sfx.later(w.level, 3, "item.bucket.empty", p, 0.8f, 0.8f);
         splashPicture(w.level, p, 3.2);
         w.level.sendParticles(ParticleTypes.SPLASH, p.x, p.y, p.z, 50, 1.0, 0.6, 1.0, 0.2);
         w.level.sendParticles(BLUE, p.x, p.y, p.z, 30, 1.0, 0.6, 1.0, 0.0);
