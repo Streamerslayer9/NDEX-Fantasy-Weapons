@@ -19,9 +19,10 @@ THE WEAPONS (Minecraft 1.21.11, Fabric) - find them in the Creative Combat tab, 
                                           trident with droplets flying in, then a streak of water shoots out of the
                                           tip and a big curling blue wave rolls toward enemies, leaving ribbons of
                                           water behind it and ending in a splash)
-   shadow_battle_axe  Crimson Cleave     right-click, 16 s  (red glow, then a big red crescent slash along a diagonal
-                                          swing that is drawn in section by section behind the axe, with fading
-                                          afterimage streaks and a red burst on hits)
+   shadow_battle_axe  Crimson Cleave     right-click, 16 s  (red glow, then a big red slash along a diagonal
+                                          swing that is built from many separate sprites - crescents, shards,
+                                          fragments and specks - spawned one after another along the swing
+                                          and fading away independently, plus a red burst on hits)
    vine_bow           Thornshot          hold right-click, 15 s  (two spinning green rings, energy gathers at the
                                           arrow, then it fires its own green energy arrow with a fading trail)
    e.g.  /give @s fantasy_weapons:shadow_battle_axe
@@ -31,8 +32,22 @@ src/main/java/com/example/fantasyweapons/ (VoidSlash, MaceSlam, TidalThrust, Cri
 CHANGING THE LOOK
 The weapon models are generated from tools/source/models. Settings (such as HAND_LENGTH_SCALE, how long
 the weapons are in hand) are at the top of tools/generate_weapons.py. The sword slash (your crescent picture, made into an arch), the mace
-shockwave and the green Vine Bow effects (cut from green_vfx_sheet.png), the red axe effects (red_vfx_sheet.png) and the blue trident effects (blue_vfx_sheet.png) are in tools/source/textures and built by tools/generate_effects.py. After editing:
+shockwave and the green Vine Bow effects (cut from green_vfx_sheet.png), the red axe glow/hit effects (red_vfx_sheet.png) and the blue trident effects (blue_vfx_sheet.png) are in tools/source/textures and built by tools/generate_effects.py. After editing:
    pip install numpy pillow
    python3 tools/generate_weapons.py
    python3 tools/generate_effects.py            (or  python3 tools/generate_effects.py blue_   for just one set)
 then commit the changed files under src/main/resources.
+
+THE AXE SLASH (SegmentedSlash)
+The slash sprites come from tools/source/textures/red_slash_sheet_v2.png. To re-cut them (new sheet, other counts or
+sizes - see TIERS at the top of the script):
+   pip install numpy scipy pillow
+   python3 tools/generate_axe_slash.py
+It writes the single sprites (src/main/resources/assets/fantasy_weapons/textures/item/axe_slash), their models and
+src/main/java/.../SlashSprites.java. How many pieces there are, how big, how long they live and how they are
+placed is at the top of src/main/java/com/example/fantasyweapons/SegmentedSlash.java.
+
+SOUNDS
+Every ability plays vanilla sounds at each stage (charge / release / travel / hit / end). They are all in the
+Sfx.play(...) / Sfx.later(...) lines inside each ability class - change the sound name, volume (1.0 = normal, above 1
+carries further) or pitch (0.5 = deeper, 2.0 = higher) there. Any vanilla sound name works, e.g. "entity.player.attack.sweep".

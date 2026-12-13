@@ -48,16 +48,9 @@ EFFECTS = [
          colors=5, mode="alpha", thin=1.5, thick=2.5, shape="card"),
 
     # ---- Shadow Battle Axe effects, cut out of the red VFX sheet (the text labels are left out) ----
+    # (the slash itself is made by tools/generate_axe_slash.py from red_slash_sheet_v2.png)
     dict(name="red_glow", source="red_vfx_sheet", crop=(45, 75, 365, 430), square=True, grid=(28, 28),
          colors=10, mode="alpha", thin=2.0, thick=4.0, shape="card"),
-    # the axe slash is cut into horizontal sections (red_slash_0 ... red_slash_7). Section 0 is the bottom of the
-    # picture (the tail, where the swing starts), the last one is the top (the head, where the swing ends).
-    # CrimsonCleave shows them one after another so the slash is drawn in while the axe swings.
-    # Keep `slices` the same as SLASH_SECTIONS in CrimsonCleave.java.
-    dict(name="red_slash", source="red_vfx_sheet", crop=(415, 15, 1470, 505), grid=(96, 45),
-         colors=10, mode="alpha", thin=2.0, thick=4.0, shape="flat", slices=8),
-    dict(name="red_afterimage", source="red_vfx_sheet", crop=(955, 685, 1530, 925), grid=(64, 27),
-         colors=8, mode="alpha", thin=1.5, thick=3.0, shape="flat"),
     dict(name="red_particles", source="red_vfx_sheet", crop=(495, 690, 920, 915), grid=(32, 17),
          colors=8, mode="alpha", thin=3.0, thick=5.0, shape="card"),
     dict(name="red_impact", source="red_vfx_sheet", crop=(10, 565, 405, 935), square=True, grid=(32, 32),
