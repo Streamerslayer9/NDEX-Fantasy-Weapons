@@ -24,6 +24,10 @@ import java.util.Random;
  *
  * Each piece is its own item_display. It grows in (large pieces), then fades away on its own a few ticks later by
  * shrinking away and drifting backwards - no piece waits for another one.
+ *
+ * The pieces are real 3D models (every pixel is a small block, see extrude() in tools/generate_axe_slash.py), so they
+ * are scaled evenly on all three axes, and every piece is leaned toward the player by TILT_DEGREES so the player looks at
+ * the face of the slash instead of at its edge.
  */
 final class SegmentedSlash {
     // ---- tuning ----
@@ -41,6 +45,9 @@ final class SegmentedSlash {
     static final int MEDIUM_LIFE = 8;
     static final int SMALL_LIFE = 8;
     static final int TINY_LIFE = 11;
+
+    /** How far every piece leans toward the player (0 = lies exactly in the swing plane, where the player only sees its edge). */
+    static final double TILT_DEGREES = 40.0;
 
     private static final DustParticleOptions SPARK = new DustParticleOptions(0xE01010, 1.0f);
 
@@ -199,29 +206,33 @@ final class SegmentedSlash {
             Vec3 x = ex.scale(Math.cos(phi)).add(along.scale(Math.sin(phi)));
             Vec3 z = ex.scale(-Math.sin(phi)).add(along.scale(Math.cos(phi)));
             Vec3 y = z.cross(x);
-            double[] q = Fx.frame(x, y, z);
+            // lean the piece toward the player: turn it around its own long axis (z) so its face looks toward the pivot
+            double tilt = Math.toRadians(TILT_DEGREES);
+            Vec3 tx = x.scale(Math.cos(tilt)).subtract(y.scale(Math.sin(tilt)));
+            Vec3 ty = y.scale(Math.cos(tilt)).add(x.scale(Math.sin(tilt)));
+            double[] q = Fx.frame(tx, ty, z);
 
             String own = Fx.newTag("slashp");
             double pop = p.kind == Kind.LARGE ? 0.55 : 1.0;
             Fx.summon(level, List.of(group, own), p.sprite.model(), at,
-                    Fx.tf(q, size * pop, 1.0, size * pop, Vec3.ZERO), false, false);
+                    Fx.tf(q, size * pop, size * pop, size * pop, Vec3.ZERO), false, false);
 
             int life = Math.max(4, p.life);
             switch (p.kind) {
                 case LARGE, MEDIUM -> {
                     if (p.kind == Kind.LARGE) {
-                        Fx.animateLater(level, 1, own, 2, Fx.tf(q, size, 1.0, size, Vec3.ZERO));        // grows in
+                        Fx.animateLater(level, 1, own, 2, Fx.tf(q, size, size, size, Vec3.ZERO));        // grows in
                     }
                     // fades away on its own: shrinks and slides back along the path it came from
                     Vec3 back = along.scale(-0.9).add(out.scale(0.15));
-                    Fx.animateLater(level, life - 3, own, 3, Fx.tf(q, size * 0.12, 1.0, size * 0.12, back));
+                    Fx.animateLater(level, life - 3, own, 3, Fx.tf(q, size * 0.12, size * 0.12, size * 0.12, back));
                 }
                 case SMALL, TINY -> {
                     // debris drifts the whole time while it shrinks
                     Vec3 drift = along.scale(-0.7 - rng.nextDouble() * 0.6)
                             .add(out.scale((rng.nextDouble() - 0.3) * 0.8))
                             .add(swing.normal().scale((rng.nextDouble() - 0.5) * 0.6));
-                    Fx.animateLater(level, 1, own, life - 1, Fx.tf(q, size * 0.15, 1.0, size * 0.15, drift));
+                    Fx.animateLater(level, 1, own, life - 1, Fx.tf(q, size * 0.15, size * 0.15, size * 0.15, drift));
                 }
             }
             Fx.killLater(level, life, own);

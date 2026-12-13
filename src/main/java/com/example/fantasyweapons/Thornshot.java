@@ -8,6 +8,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -24,6 +26,9 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * "Thornshot": the Vine Bow's ability, with 3D pixel-art effects (see Fx):
  *
+ *  0. the arrow    the bow model itself shows the string pulled back with a green energy arrow nocked on it that gets
+ *                  brighter as you draw (vine_bow_pulling_0..2, see tools/generate_weapons.py). Every effect below sits
+ *                  at the bow in the player's hand (see bowAnchor), and the shot leaves from that arrow
  *  1. charging   two green rings spin around the bow in opposite directions, getting bigger as you draw,
  *                with leaf and sparkle fragments appearing now and then
  *  2. gathering  a swirl spins at the arrowhead and green streaks fly in and are absorbed into the arrow
@@ -50,6 +55,13 @@ public final class Thornshot {
 
     // ---- arrow ----
     private static final double ARROW_LENGTH = 3.0;    // length of the energy arrow in blocks
+    private static final int CONVERGE_TICKS = 4;       // the shot leaves the bow and slides onto the crosshair line in this time
+
+    // ---- where the bow is (relative to the eyes), so the effects sit on the bow and the shot leaves from it ----
+    private static final double BOW_FORWARD = 0.85;    // blocks in front of the eyes
+    private static final double BOW_SIDE = 0.36;       // blocks toward the hand holding the bow
+    private static final double BOW_DOWN = 0.34;       // blocks below the eyes
+    private static final double TIP_FORWARD = 0.8;     // the nocked arrow's tip is this far in front of the bow
 
     private static final class Charge {
         ServerLevel level;
@@ -67,6 +79,8 @@ public final class Thornshot {
         Vec3 dir;
         String tag;
         int age = 0;
+        Vec3 origin;               // where the real path starts (hits are worked out along it)
+        Vec3 bowTip;               // where the shown arrow starts: the tip of the arrow nocked in the bow
     }
 
     private static final Map<UUID, Charge> CHARGES = new HashMap<>();
@@ -96,8 +110,33 @@ public final class Thornshot {
         });
     }
 
-    private static Vec3 nockPoint(ServerPlayer player) {
-        return player.getEyePosition().add(player.getLookAngle().scale(1.0)).add(0.0, -0.2, 0.0);
+    /** The player's right, level with the ground (right-hand view, not mirrored). */
+    private static Vec3 rightOf(Vec3 f) {
+        Vec3 r = new Vec3(-f.z, 0.0, f.x);
+        return r.lengthSqr() < 1.0e-4 ? new Vec3(1.0, 0.0, 0.0) : r.normalize();
+    }
+
+    /** +1 if the bow is held in the player's right hand, -1 for the left hand. */
+    private static double handSign(ServerPlayer player) {
+        boolean mainHand = player.getUsedItemHand() == InteractionHand.MAIN_HAND;
+        boolean rightArm = player.getMainArm() == HumanoidArm.RIGHT;
+        return mainHand == rightArm ? 1.0 : -1.0;
+    }
+
+    /** Where the bow is: in front of the eyes, a little to the side of the hand holding it and below eye level. */
+    private static Vec3 bowAnchor(ServerPlayer player) {
+        Vec3 f = player.getLookAngle().normalize();
+        Vec3 r = rightOf(f);
+        Vec3 u = r.cross(f).normalize();
+        return player.getEyePosition()
+                .add(f.scale(BOW_FORWARD))
+                .add(r.scale(BOW_SIDE * handSign(player)))
+                .subtract(u.scale(BOW_DOWN));
+    }
+
+    /** The tip of the arrow nocked in the bow. */
+    private static Vec3 arrowTip(ServerPlayer player) {
+        return bowAnchor(player).add(player.getLookAngle().normalize().scale(TIP_FORWARD));
     }
 
     private static void removeRings(Charge c) {
@@ -112,8 +151,8 @@ public final class Thornshot {
     public static void charge(ServerPlayer player, int chargedTicks) {
         ServerLevel level = (ServerLevel) player.level();
         Vec3 f = player.getLookAngle().normalize();
-        Vec3 center = nockPoint(player);
-        Vec3 head = player.getEyePosition().add(f.scale(1.8)).add(0.0, -0.2, 0.0);
+        Vec3 center = bowAnchor(player).add(f.scale(0.3));
+        Vec3 head = arrowTip(player);
         double p = Math.min(1.0, chargedTicks / (double) CHARGE_FULL_TICKS);
         ThreadLocalRandom rng = ThreadLocalRandom.current();
 
@@ -227,8 +266,7 @@ public final class Thornshot {
         ServerLevel level = (ServerLevel) player.level();
         Vec3 dir = player.getLookAngle().normalize();
         ThreadLocalRandom rng = ThreadLocalRandom.current();
-        Vec3 center = nockPoint(player);
-        Vec3 burstAt = center.add(dir.scale(0.8));
+        Vec3 burstAt = arrowTip(player);
 
         // the rings disappear
         Charge c = CHARGES.remove(player.getUUID());
@@ -265,14 +303,15 @@ public final class Thornshot {
         b.owner = player.getUUID();
         b.dir = dir;
         b.tag = Fx.newTag("bow_arrow");
-        b.pos = player.getEyePosition().add(dir.scale(1.2)).add(0.0, -0.2, 0.0);
+        b.pos = player.getEyePosition().add(dir.scale(1.2)).add(0.0, -0.2, 0.0);   // the real path (hits are worked out here)
+        b.origin = b.pos;
+        b.bowTip = arrowTip(player);       // the arrow you see starts exactly where the nocked arrow was
         BOLTS.add(b);
 
-        // the energy arrow: its tip is where the shot will be after its first step
-        double[] q = Fx.arrowRotation(dir);
-        Vec3 spawn = b.pos.add(dir.scale(SPEED)).subtract(dir.scale(ARROW_LENGTH * 0.5));
+        // the energy arrow appears in the bow, tip first, and then slides out along the shot (see tick)
+        Vec3 spawn = b.bowTip.subtract(dir.scale(ARROW_LENGTH * 0.5));
         Fx.summon(level, b.tag, "green_arrow", spawn,
-                Fx.tf(q, ARROW_LENGTH, ARROW_LENGTH / 6.5, ARROW_LENGTH / 6.5, Vec3.ZERO), false, false);
+                Fx.tf(Fx.arrowRotation(dir), ARROW_LENGTH, ARROW_LENGTH / 6.5, ARROW_LENGTH / 6.5, Vec3.ZERO), false, false);
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
@@ -293,11 +332,19 @@ public final class Thornshot {
             return true;
         }
 
-        // one tick after spawning, tell the arrow to glide the whole way (the client animates it)
+        // one tick after spawning the arrow slides from the bow onto the shot's path (a few ticks), then glides the
+        // rest of the way (the client animates both). Translations are measured from where the arrow spawned: its tip
+        // ends up where the real shot is at that moment (the real shot moves SPEED blocks every tick)
         if (b.age == 1) {
-            Vec3 d = b.dir.scale(SPEED * MAX_TICKS);
-            Fx.animate(b.level, b.tag, MAX_TICKS,
-                    Fx.tf(Fx.arrowRotation(b.dir), ARROW_LENGTH, ARROW_LENGTH / 6.5, ARROW_LENGTH / 6.5, d));
+            Vec3 toPath = b.origin.add(b.dir.scale(SPEED * (2 + CONVERGE_TICKS))).subtract(b.bowTip);
+            Vec3 heading = toPath.lengthSqr() < 1.0e-6 ? b.dir : toPath.normalize();
+            Fx.animate(b.level, b.tag, CONVERGE_TICKS,
+                    Fx.tf(Fx.arrowRotation(heading), ARROW_LENGTH, ARROW_LENGTH / 6.5, ARROW_LENGTH / 6.5, toPath));
+        }
+        if (b.age == 1 + CONVERGE_TICKS) {
+            Vec3 toEnd = b.origin.add(b.dir.scale(SPEED * (MAX_TICKS + 1))).subtract(b.bowTip);
+            Fx.animate(b.level, b.tag, MAX_TICKS - 1 - CONVERGE_TICKS,
+                    Fx.tf(Fx.arrowRotation(b.dir), ARROW_LENGTH, ARROW_LENGTH / 6.5, ARROW_LENGTH / 6.5, toEnd));
         }
 
         // fly in half-block steps so it cannot skip through walls or thin enemies
