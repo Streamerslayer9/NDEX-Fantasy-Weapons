@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -23,8 +24,10 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  *  1. pull back   the axe is pulled back and held in place; a short red glow (red_glow) flashes at the
  *                 axe head with a few red sparks - brief, not constant
- *  2. swing       a big red crescent slash (red_slash) sweeps along the real diagonal path of the axe,
- *                 from upper right to lower left, appears quickly and fades soon after
+ *  2. swing       a big red crescent slash (red_slash_0 ... red_slash_7) sweeps along the real diagonal path
+ *                 of the axe, from upper right to lower left. It is NOT shown all at once: it is cut into
+ *                 sections that are drawn in one after another behind the axe (tail first, head last) and
+ *                 then fade away in the same order
  *  3. afterimage  smaller red streaks (red_afterimage) and fragments (red_particles) are left behind
  *                 the slash; each one fades on its own
  *  4. hit         a red impact burst (red_impact) on everything the swing cuts
@@ -34,7 +37,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class CrimsonCleave {
     // ---- tuning ----
     private static final int WINDUP_TICKS = 8;         // 0.4 seconds
-    private static final int SWING_TICKS = 5;          // the sweep itself
+    private static final int SWING_TICKS = 8;          // the sweep itself (0.4 seconds); the slash is drawn in during this time
     private static final double REACH = 4.0;           // blocks
     private static final double ARC_DEGREES = 60.0;    // sweeps from +60 to -60 degrees
     private static final double THICKNESS = 1.5;       // how far above/below the slash plane still counts
@@ -48,6 +51,8 @@ public final class CrimsonCleave {
     private static final double SLASH_WIDTH = 4.6;     // size of the crescent picture in blocks
     private static final double SLASH_DEPTH = SLASH_WIDTH * 45.0 / 96.0;
     private static final double AFTERIMAGE_LENGTH = 2.4;
+    private static final int SLASH_SECTIONS = 8;       // pieces the slash is drawn in; must match `slices` in tools/generate_effects.py
+    private static final double SECTION_POP = 0.75;    // a new piece starts this size and grows to full size
 
     private static final DustParticleOptions RED = new DustParticleOptions(0xE01010, 1.3f);
 
@@ -56,8 +61,9 @@ public final class CrimsonCleave {
         int age = 0;
         Vec3 f, r, u, d, n;                  // swing frame: forward, right, up, diagonal (up-right), plane normal
         Vec3 pivot;                          // where the swing is centred
-        String glowTag, slashTag;
+        String glowTag, slashTag;            // slashTag is shared by every section of the slash
         double[] slashQ;
+        int sections = 0;                    // how many sections of the slash are on screen so far
         final Set<UUID> hit = new HashSet<>();
     }
 
@@ -193,20 +199,31 @@ public final class CrimsonCleave {
                         Fx.tf(Fx.NO_ROTATION, GLOW_SIZE * 1.3, GLOW_SIZE * 1.3, GLOW_SIZE * 1.3, Vec3.ZERO));
                 Fx.killLater(level, 3, s.glowTag);
             }
-            // the big crescent slash appears at the start of the swing
             s.slashTag = Fx.newTag("axe_slash");
             s.slashQ = slashRotation(s, a0, null);
-            Fx.summon(level, s.slashTag, "red_slash", s.pivot, slashTransform(s, a0, s.slashQ, 0.6), false, false);
         }
 
-        // the crescent follows the axe along the swing
+        // The slash is drawn in section by section while the axe comes down: the tail (the part where the swing
+        // started, upper right) shows up first and every tick the next piece is added behind the axe, until the
+        // head (lower left) is there. By the last tick of the swing all sections are on screen.
+        int wanted = (int) Math.ceil((k + 1) * (double) SLASH_SECTIONS / SWING_TICKS);
+        while (s.sections < wanted) {
+            String own = s.slashTag + "_" + s.sections;
+            Fx.summon(level, List.of(s.slashTag, own), "red_slash_" + s.sections, s.pivot,
+                    slashTransform(s, a0, s.slashQ, SECTION_POP), false, false);
+            s.sections++;
+        }
+
+        // all the sections that are out follow the axe together (and the new ones grow to full size)
         s.slashQ = slashRotation(s, a1, s.slashQ);
-        Fx.animateLater(level, 1, s.slashTag, 1, slashTransform(s, a1, s.slashQ, 1.0));
+        Fx.animateAllLater(level, 1, s.slashTag, 1, slashTransform(s, a1, s.slashQ, 1.0));
         if (k == SWING_TICKS - 1) {
-            // it disappears shortly after the swing
+            // after the swing the slash shrinks and goes out in the same order it appeared: tail first
             double[] qEnd = s.slashQ;
-            Fx.animateLater(level, 3, s.slashTag, 3, slashTransform(s, a1, qEnd, 0.3));
-            Fx.killLater(level, 7, s.slashTag);
+            Fx.animateAllLater(level, 3, s.slashTag, 3, slashTransform(s, a1, qEnd, 0.3));
+            for (int i = 0; i < SLASH_SECTIONS; i++) {
+                Fx.killLater(level, 4 + i / 2, s.slashTag + "_" + i);
+            }
         }
 
         // afterimage: smaller streaks left behind the slash, each fading on its own

@@ -88,13 +88,33 @@ final class Fx {
      */
     static void summon(ServerLevel level, String tag, String model, Vec3 pos, String transformation,
                        boolean billboard, boolean smoothMove) {
+        summon(level, List.of(tag), model, pos, transformation, billboard, smoothMove);
+    }
+
+    /** Same, but the display carries several tags (for example one for its whole group and one of its own). */
+    static void summon(ServerLevel level, List<String> tags, String model, Vec3 pos, String transformation,
+                       boolean billboard, boolean smoothMove) {
+        summon(level, tags, model, pos, transformation, billboard, smoothMove ? 2 : 0);
+    }
+
+    /**
+     * Same, but the display glides for teleportTicks ticks whenever it is teleported: one tp command, a few ticks
+     * later, makes it travel smoothly all the way (also for billboards, whose transformation cannot be used to move).
+     */
+    static void summon(ServerLevel level, String tag, String model, Vec3 pos, String transformation,
+                       boolean billboard, int teleportTicks) {
+        summon(level, List.of(tag), model, pos, transformation, billboard, teleportTicks);
+    }
+
+    static void summon(ServerLevel level, List<String> tags, String model, Vec3 pos, String transformation,
+                       boolean billboard, int teleportTicks) {
         run(level, String.format(Locale.ROOT,
                 "summon minecraft:item_display %.3f %.3f %.3f {Tags:[\"%s\"],"
                         + "item:{id:\"minecraft:paper\",count:1,components:{\"minecraft:item_model\":\"fantasy_weapons:%s\"}},"
                         + "item_display:\"none\",brightness:{sky:15,block:15},%s%s%s}",
-                pos.x, pos.y, pos.z, tag, model,
+                pos.x, pos.y, pos.z, String.join("\",\"", tags), model,
                 billboard ? "billboard:\"center\"," : "",
-                smoothMove ? "teleport_duration:2," : "",
+                teleportTicks > 0 ? "teleport_duration:" + teleportTicks + "," : "",
                 transformation));
     }
 
@@ -112,12 +132,28 @@ final class Fx {
                 tag, durationTicks, transformation));
     }
 
+    /**
+     * Same as animateLater, but changes EVERY display with the tag (a group of pieces moving together).
+     * "data merge" only accepts one entity at a time, so it is run once per display through "execute as".
+     */
+    static void animateAllLater(ServerLevel level, int delayTicks, String tag, int durationTicks, String transformation) {
+        later(level, delayTicks, String.format(Locale.ROOT,
+                "execute as @e[tag=%s] run data merge entity @s {start_interpolation:0,interpolation_duration:%d,%s}",
+                tag, durationTicks, transformation));
+    }
+
     static void killLater(ServerLevel level, int delayTicks, String tag) {
         later(level, delayTicks, "kill @e[tag=" + tag + "]");
     }
 
     static void teleport(ServerLevel level, String tag, Vec3 pos) {
         run(level, String.format(Locale.ROOT, "tp @e[tag=%s,limit=1] %.3f %.3f %.3f", tag, pos.x, pos.y, pos.z));
+    }
+
+    /** Same as teleport, a few ticks from now. */
+    static void teleportLater(ServerLevel level, int delayTicks, String tag, Vec3 pos) {
+        later(level, delayTicks, String.format(Locale.ROOT,
+                "tp @e[tag=%s,limit=1] %.3f %.3f %.3f", tag, pos.x, pos.y, pos.z));
     }
 
     static void kill(ServerLevel level, String tag) {

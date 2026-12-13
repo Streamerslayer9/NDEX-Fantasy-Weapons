@@ -185,10 +185,10 @@ public final class Thornshot {
         double len = 1.1;
         double[] q = Fx.arrowRotation(dir);
         String tag = Fx.newTag("bow_streak");
-        Fx.summon(level, tag, "green_arrow", start, Fx.tf(q, len, len / 4.0, len / 4.0, Vec3.ZERO), false, false);
+        Fx.summon(level, tag, "green_arrow", start, Fx.tf(q, len, len / 6.5, len / 6.5, Vec3.ZERO), false, false);
         Fx.later(level, 1, String.format(java.util.Locale.ROOT,
                 "data merge entity @e[tag=%s,limit=1] {start_interpolation:0,interpolation_duration:5,%s}",
-                tag, Fx.tf(q, len * 0.3, len / 12.0, len / 12.0, dir.scale(dist))));
+                tag, Fx.tf(q, len * 0.3, len / 20.0, len / 20.0, dir.scale(dist))));
         Fx.later(level, 7, "kill @e[tag=" + tag + "]");
     }
 
@@ -257,7 +257,7 @@ public final class Thornshot {
         double[] q = Fx.arrowRotation(dir);
         Vec3 spawn = b.pos.add(dir.scale(SPEED)).subtract(dir.scale(ARROW_LENGTH * 0.5));
         Fx.summon(level, b.tag, "green_arrow", spawn,
-                Fx.tf(q, ARROW_LENGTH, ARROW_LENGTH / 4.0, ARROW_LENGTH / 4.0, Vec3.ZERO), false, false);
+                Fx.tf(q, ARROW_LENGTH, ARROW_LENGTH / 6.5, ARROW_LENGTH / 6.5, Vec3.ZERO), false, false);
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
@@ -277,7 +277,7 @@ public final class Thornshot {
         if (b.age == 1) {
             Vec3 d = b.dir.scale(SPEED * MAX_TICKS);
             Fx.animate(b.level, b.tag, MAX_TICKS,
-                    Fx.tf(Fx.arrowRotation(b.dir), ARROW_LENGTH, ARROW_LENGTH / 4.0, ARROW_LENGTH / 4.0, d));
+                    Fx.tf(Fx.arrowRotation(b.dir), ARROW_LENGTH, ARROW_LENGTH / 6.5, ARROW_LENGTH / 6.5, d));
         }
 
         // fly in half-block steps so it cannot skip through walls or thin enemies
@@ -333,10 +333,10 @@ public final class Thornshot {
         Vec3 at = b.pos.subtract(b.dir.scale(len * 0.5 + 0.5));
         String tag = Fx.newTag("bow_trail");
         Fx.summon(b.level, tag, "green_arrow", at,
-                Fx.tf(q, len, len / 5.0, len / 5.0, Vec3.ZERO), false, false);
+                Fx.tf(q, len, len / 8.0, len / 8.0, Vec3.ZERO), false, false);
         Fx.later(b.level, 1, String.format(java.util.Locale.ROOT,
                 "data merge entity @e[tag=%s,limit=1] {start_interpolation:0,interpolation_duration:6,%s}",
-                tag, Fx.tf(q, len * 0.2, len / 25.0, len / 25.0, Vec3.ZERO)));
+                tag, Fx.tf(q, len * 0.2, len / 40.0, len / 40.0, Vec3.ZERO)));
         Fx.later(b.level, 8, "kill @e[tag=" + tag + "]");
     }
 
