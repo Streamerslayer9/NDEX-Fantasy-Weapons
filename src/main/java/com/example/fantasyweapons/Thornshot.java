@@ -14,40 +14,80 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * "Thornshot": green energy gathers while the bow draws, then the bow fires one green energy
- * arrow (no ammo) that leaves a green trail until it hits an enemy or a block.
- * The arrow is drawn with particles. Tuning numbers are at the top.
+ * "Thornshot": the Vine Bow's ability, with 3D pixel-art effects (see Fx):
+ *
+ *  1. charging   two green rings spin around the bow in opposite directions, getting bigger as you draw,
+ *                with leaf and sparkle fragments appearing now and then
+ *  2. gathering  a swirl spins at the arrowhead and green streaks fly in and are absorbed into the arrow
+ *  3. release    a quick star-shaped burst, leaves fly outward, the rings disappear
+ *  4. flight     a green energy arrow flies along the shot and sheds streaks that shrink away behind it
+ *
+ * Tuning numbers are at the top.
  */
 public final class Thornshot {
-    // ---- tuning ----
+    // ---- shot ----
     private static final double SPEED = 3.0;           // blocks per tick (a fully drawn vanilla arrow is about 3)
     private static final int MAX_TICKS = 20;           // 60 blocks of range
     private static final float DAMAGE = 6.0f;          // 3 hearts
     private static final double HIT_RADIUS = 0.4;
+
+    // ---- charging effects ----
+    private static final double RING_A_SIZE = 2.6;     // blocks across, fully charged
+    private static final double RING_B_SIZE = 1.6;
+    private static final double SWIRL_SIZE = 1.3;
+    private static final double RING_A_SPIN = 24.0;    // degrees per 2 ticks (one way)
+    private static final double RING_B_SPIN = -52.0;   // faster, the other way
+    private static final double SWIRL_SPIN = 40.0;
+    private static final int CHARGE_FULL_TICKS = 20;   // matches VineBowItem.CHARGE_TICKS
+
+    // ---- arrow ----
+    private static final double ARROW_LENGTH = 3.0;    // length of the energy arrow in blocks
+
+    private static final class Charge {
+        ServerLevel level;
+        String ringA, ringB, swirl;
+        double angA, angB, angS;
+        double[] qA, qB, qS;
+        int age = 0;
+        int lastSeen = 0;
+    }
 
     private static final class Bolt {
         ServerLevel level;
         UUID owner;
         Vec3 pos;
         Vec3 dir;
-        Vec3 side;
+        String tag;
         int age = 0;
     }
 
-    private static final List<Bolt> ACTIVE = new ArrayList<>();
+    private static final Map<UUID, Charge> CHARGES = new HashMap<>();
+    private static final List<Bolt> BOLTS = new ArrayList<>();
 
     private Thornshot() {
     }
 
     public static void init() {
+        Fx.init();
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            Iterator<Bolt> it = ACTIVE.iterator();
+            // a charge that is no longer being fed (the player let go early) is cleaned up
+            Iterator<Map.Entry<UUID, Charge>> ci = CHARGES.entrySet().iterator();
+            while (ci.hasNext()) {
+                Charge c = ci.next().getValue();
+                if (Fx.now() - c.lastSeen > 2) {
+                    removeRings(c);
+                    ci.remove();
+                }
+            }
+            Iterator<Bolt> it = BOLTS.iterator();
             while (it.hasNext()) {
                 if (tick(it.next())) {
                     it.remove();
@@ -60,48 +100,184 @@ public final class Thornshot {
         return player.getEyePosition().add(player.getLookAngle().scale(1.0)).add(0.0, -0.2, 0.0);
     }
 
-    /** While drawing: green energy streams in from all around toward the arrow's spot. */
+    private static void removeRings(Charge c) {
+        Fx.kill(c.level, c.ringA);
+        Fx.kill(c.level, c.ringB);
+        Fx.kill(c.level, c.swirl);
+    }
+
+    // ================================================================= 1 + 2: charging and gathering
+
+    /** Called every tick while the bow is being drawn. */
     public static void charge(ServerPlayer player, int chargedTicks) {
         ServerLevel level = (ServerLevel) player.level();
+        Vec3 f = player.getLookAngle().normalize();
         Vec3 center = nockPoint(player);
+        Vec3 head = player.getEyePosition().add(f.scale(1.8)).add(0.0, -0.2, 0.0);
+        double p = Math.min(1.0, chargedTicks / (double) CHARGE_FULL_TICKS);
         ThreadLocalRandom rng = ThreadLocalRandom.current();
-        int count = 2 + chargedTicks / 5;
-        for (int i = 0; i < count; i++) {
-            Vec3 offset = new Vec3(rng.nextDouble(-1, 1), rng.nextDouble(-1, 1), rng.nextDouble(-1, 1));
-            if (offset.lengthSqr() < 1.0e-4) {
-                continue;
-            }
-            Vec3 q = center.add(offset.normalize().scale(1.4));
-            Vec3 v = center.subtract(q).scale(0.12);
-            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, q.x, q.y, q.z, 0, v.x, v.y, v.z, 1.0);
+
+        Charge c = CHARGES.get(player.getUUID());
+        if (c == null) {
+            c = new Charge();
+            c.level = level;
+            c.ringA = Fx.newTag("bow_ring_a");
+            c.ringB = Fx.newTag("bow_ring_b");
+            c.swirl = Fx.newTag("bow_swirl");
+            c.qA = Fx.ringRotation(f, 0.0);
+            c.qB = Fx.ringRotation(f, 0.0);
+            c.qS = Fx.ringRotation(f, 0.0);
+            Fx.summon(level, c.ringA, "green_ring_a", center,
+                    Fx.tf(c.qA, RING_A_SIZE * 0.35, 1.0, RING_A_SIZE * 0.35, Vec3.ZERO), false, true);
+            Fx.summon(level, c.ringB, "green_ring_b", center,
+                    Fx.tf(c.qB, RING_B_SIZE * 0.35, 1.0, RING_B_SIZE * 0.35, Vec3.ZERO), false, true);
+            Fx.summon(level, c.swirl, "green_swirl", head,
+                    Fx.tf(c.qS, SWIRL_SIZE * 0.5, 1.0, SWIRL_SIZE * 0.5, Vec3.ZERO), false, true);
+            CHARGES.put(player.getUUID(), c);
         }
-        level.sendParticles(ParticleTypes.COMPOSTER, center.x, center.y, center.z, 1, 0.15, 0.15, 0.15, 0.0);
+        c.lastSeen = Fx.now();
+        c.age++;
+
+        // the rings and the swirl follow the bow every tick
+        Fx.teleport(level, c.ringA, center);
+        Fx.teleport(level, c.ringB, center);
+        Fx.teleport(level, c.swirl, head);
+
+        // every 2 ticks: spin (opposite ways, different speeds) and grow with the charge
+        if (c.age % 2 == 0) {
+            c.angA += Math.toRadians(RING_A_SPIN);
+            c.angB += Math.toRadians(RING_B_SPIN);
+            c.angS += Math.toRadians(SWIRL_SPIN);
+            c.qA = Fx.sameSide(c.qA, Fx.ringRotation(f, c.angA));
+            c.qB = Fx.sameSide(c.qB, Fx.ringRotation(f, c.angB));
+            c.qS = Fx.sameSide(c.qS, Fx.ringRotation(f, c.angS));
+            double grow = 0.35 + 0.65 * p;
+            double swirlGrow = 0.5 + 0.5 * p;
+            Fx.animate(level, c.ringA, 2,
+                    Fx.tf(c.qA, RING_A_SIZE * grow, 1.0, RING_A_SIZE * grow, Vec3.ZERO));
+            Fx.animate(level, c.ringB, 2,
+                    Fx.tf(c.qB, RING_B_SIZE * grow, 1.0, RING_B_SIZE * grow, Vec3.ZERO));
+            Fx.animate(level, c.swirl, 2,
+                    Fx.tf(c.qS, SWIRL_SIZE * swirlGrow, 1.0, SWIRL_SIZE * swirlGrow, Vec3.ZERO));
+
+            // energy streaks fly in and are absorbed into the arrow (more of them as you draw)
+            int streaks = p > 0.5 ? 2 : 1;
+            for (int i = 0; i < streaks; i++) {
+                streak(level, head, rng);
+            }
+        }
+
+        // leaf and sparkle fragments appear around the bow now and then
+        if (c.age % 4 == 0 || (p > 0.6 && c.age % 4 == 2)) {
+            fragment(level, center, rng, rng.nextBoolean() ? "green_leaf" : "green_sparkle");
+        }
+
+        // a few small particles on top of the pictures
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, center.x, center.y, center.z, 1, 0.5, 0.5, 0.5, 0.0);
     }
+
+    /** One green streak that starts a little way off and is pulled into the arrowhead. */
+    private static void streak(ServerLevel level, Vec3 target, ThreadLocalRandom rng) {
+        Vec3 away = Fx.randomDirection(rng);
+        double dist = 1.9;
+        Vec3 start = target.add(away.scale(dist));
+        Vec3 dir = away.scale(-1.0);
+        double len = 1.1;
+        double[] q = Fx.arrowRotation(dir);
+        String tag = Fx.newTag("bow_streak");
+        Fx.summon(level, tag, "green_arrow", start, Fx.tf(q, len, len / 4.0, len / 4.0, Vec3.ZERO), false, false);
+        Fx.later(level, 1, String.format(java.util.Locale.ROOT,
+                "data merge entity @e[tag=%s,limit=1] {start_interpolation:0,interpolation_duration:5,%s}",
+                tag, Fx.tf(q, len * 0.3, len / 12.0, len / 12.0, dir.scale(dist))));
+        Fx.later(level, 7, "kill @e[tag=" + tag + "]");
+    }
+
+    /** A leaf or sparkle that pops up near the bow, drifts, shrinks and goes. */
+    private static void fragment(ServerLevel level, Vec3 center, ThreadLocalRandom rng, String model) {
+        Vec3 at = center.add(Fx.randomDirection(rng).scale(rng.nextDouble(0.6, 1.4)));
+        Vec3 drift = Fx.randomDirection(rng).scale(0.5).add(0.0, 0.3, 0.0);
+        double size = model.equals("green_leaf") ? 0.55 : 0.4;
+        String tag = Fx.newTag("bow_frag");
+        Fx.summon(level, tag, model, at, Fx.tf(Fx.NO_ROTATION, size, size, size, Vec3.ZERO), true, false);
+        Fx.later(level, 1, String.format(java.util.Locale.ROOT,
+                "data merge entity @e[tag=%s,limit=1] {start_interpolation:0,interpolation_duration:10,%s}",
+                tag, Fx.tf(Fx.NO_ROTATION, size * 0.2, size * 0.2, size * 0.2, drift)));
+        Fx.later(level, 12, "kill @e[tag=" + tag + "]");
+    }
+
+    // ================================================================= 3: release
 
     /** Releases the energy arrow. */
     public static void fire(ServerPlayer player) {
         ServerLevel level = (ServerLevel) player.level();
         Vec3 dir = player.getLookAngle().normalize();
-        Vec3 side = new Vec3(-dir.z, 0.0, dir.x);
-        side = side.lengthSqr() < 1.0e-4 ? new Vec3(1.0, 0.0, 0.0) : side.normalize();
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        Vec3 center = nockPoint(player);
+        Vec3 burstAt = center.add(dir.scale(0.8));
 
+        // the rings disappear
+        Charge c = CHARGES.remove(player.getUUID());
+        if (c != null) {
+            removeRings(c);
+        }
+
+        // quick star-shaped burst at the bow
+        String burst = Fx.newTag("bow_burst");
+        Fx.summon(level, burst, "green_burst", burstAt,
+                Fx.tf(Fx.NO_ROTATION, 0.6, 0.6, 0.6, Vec3.ZERO), true, false);
+        Fx.later(level, 1, String.format(java.util.Locale.ROOT,
+                "data merge entity @e[tag=%s,limit=1] {start_interpolation:0,interpolation_duration:3,%s}",
+                burst, Fx.tf(Fx.NO_ROTATION, 2.8, 2.8, 2.8, Vec3.ZERO)));
+        Fx.later(level, 5, "kill @e[tag=" + burst + "]");
+
+        // leaves and sparks spread outward
+        for (int i = 0; i < 8; i++) {
+            Vec3 out = Fx.randomDirection(rng);
+            String tag = Fx.newTag("bow_spray");
+            Fx.summon(level, tag, i % 3 == 0 ? "green_sparkle" : "green_leaf", burstAt,
+                    Fx.tf(Fx.NO_ROTATION, 0.5, 0.5, 0.5, Vec3.ZERO), true, false);
+            Fx.later(level, 1, String.format(java.util.Locale.ROOT,
+                    "data merge entity @e[tag=%s,limit=1] {start_interpolation:0,interpolation_duration:6,%s}",
+                    tag, Fx.tf(Fx.NO_ROTATION, 0.1, 0.1, 0.1, out.scale(rng.nextDouble(1.2, 2.2)))));
+            Fx.later(level, 8, "kill @e[tag=" + tag + "]");
+        }
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, burstAt.x, burstAt.y, burstAt.z, 20, 0.3, 0.3, 0.3, 0.3);
+        level.sendParticles(ParticleTypes.COMPOSTER, burstAt.x, burstAt.y, burstAt.z, 12, 0.3, 0.3, 0.3, 0.2);
+
+        // the shot
         Bolt b = new Bolt();
         b.level = level;
         b.owner = player.getUUID();
         b.dir = dir;
-        b.side = side;
+        b.tag = Fx.newTag("bow_arrow");
         b.pos = player.getEyePosition().add(dir.scale(1.2)).add(0.0, -0.2, 0.0);
-        ACTIVE.add(b);
+        BOLTS.add(b);
+
+        // the energy arrow: its tip is where the shot will be after its first step
+        double[] q = Fx.arrowRotation(dir);
+        Vec3 spawn = b.pos.add(dir.scale(SPEED)).subtract(dir.scale(ARROW_LENGTH * 0.5));
+        Fx.summon(level, b.tag, "green_arrow", spawn,
+                Fx.tf(q, ARROW_LENGTH, ARROW_LENGTH / 4.0, ARROW_LENGTH / 4.0, Vec3.ZERO), false, false);
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
     }
 
+    // ================================================================= 4: flight and trail
+
     /** Returns true when this arrow is finished. */
     private static boolean tick(Bolt b) {
         Player owner = b.level.getPlayerByUUID(b.owner);
         if (owner == null || !owner.isAlive()) {
+            finish(b);
             return true;
+        }
+
+        // one tick after spawning, tell the arrow to glide the whole way (the client animates it)
+        if (b.age == 1) {
+            Vec3 d = b.dir.scale(SPEED * MAX_TICKS);
+            Fx.animate(b.level, b.tag, MAX_TICKS,
+                    Fx.tf(Fx.arrowRotation(b.dir), ARROW_LENGTH, ARROW_LENGTH / 4.0, ARROW_LENGTH / 4.0, d));
         }
 
         // fly in half-block steps so it cannot skip through walls or thin enemies
@@ -110,14 +286,16 @@ public final class Thornshot {
             Vec3 next = b.pos.add(b.dir.scale(0.5));
             if (isSolid(b, next)) {
                 puff(b, b.pos);
+                finish(b);
                 return true;
             }
             b.pos = next;
 
-            // green trail left behind the arrow
-            b.level.sendParticles(ParticleTypes.HAPPY_VILLAGER, b.pos.x, b.pos.y, b.pos.z, 1, 0.05, 0.05, 0.05, 0.0);
             if (i % 2 == 0) {
-                b.level.sendParticles(ParticleTypes.COMPOSTER, b.pos.x, b.pos.y, b.pos.z, 1, 0.08, 0.08, 0.08, 0.0);
+                b.level.sendParticles(ParticleTypes.HAPPY_VILLAGER, b.pos.x, b.pos.y, b.pos.z, 1, 0.08, 0.08, 0.08, 0.0);
+            }
+            if (i % 3 == 0) {
+                b.level.sendParticles(ParticleTypes.COMPOSTER, b.pos.x, b.pos.y, b.pos.z, 1, 0.12, 0.12, 0.12, 0.0);
             }
 
             LivingEntity hit = firstEntity(b, owner);
@@ -125,18 +303,41 @@ public final class Thornshot {
                 DamageSource source = b.level.damageSources().playerAttack(owner);
                 hit.hurtServer(b.level, source, DAMAGE);
                 puff(b, b.pos);
+                finish(b);
                 return true;
             }
         }
 
-        drawArrow(b);
+        // trail: short streaks left hanging along the path that shrink away
+        if (b.age % 2 == 0) {
+            trailStreak(b);
+        }
 
         b.age++;
         if (b.age >= MAX_TICKS) {
             puff(b, b.pos);
+            finish(b);
             return true;
         }
         return false;
+    }
+
+    /** Removes the arrow picture; the trail streaks already left behind finish shrinking by themselves. */
+    private static void finish(Bolt b) {
+        Fx.kill(b.level, b.tag);
+    }
+
+    private static void trailStreak(Bolt b) {
+        double len = 1.8;
+        double[] q = Fx.arrowRotation(b.dir);
+        Vec3 at = b.pos.subtract(b.dir.scale(len * 0.5 + 0.5));
+        String tag = Fx.newTag("bow_trail");
+        Fx.summon(b.level, tag, "green_arrow", at,
+                Fx.tf(q, len, len / 5.0, len / 5.0, Vec3.ZERO), false, false);
+        Fx.later(b.level, 1, String.format(java.util.Locale.ROOT,
+                "data merge entity @e[tag=%s,limit=1] {start_interpolation:0,interpolation_duration:6,%s}",
+                tag, Fx.tf(q, len * 0.2, len / 25.0, len / 25.0, Vec3.ZERO)));
+        Fx.later(b.level, 8, "kill @e[tag=" + tag + "]");
     }
 
     private static LivingEntity firstEntity(Bolt b, Player owner) {
@@ -157,23 +358,6 @@ public final class Thornshot {
     private static boolean isSolid(Bolt b, Vec3 p) {
         BlockPos bp = BlockPos.containing(p);
         return !b.level.getBlockState(bp).getCollisionShape(b.level, bp).isEmpty();
-    }
-
-    /** A small glowing arrow shape: shaft, head and two feathers, all made of green particles. */
-    private static void drawArrow(Bolt b) {
-        for (int k = 0; k < 6; k++) {
-            Vec3 p = b.pos.subtract(b.dir.scale(0.25 * k));
-            b.level.sendParticles(ParticleTypes.HAPPY_VILLAGER, p.x, p.y, p.z, 1, 0.0, 0.0, 0.0, 0.0);
-        }
-        Vec3 head = b.pos.add(b.dir.scale(0.3));
-        b.level.sendParticles(ParticleTypes.HAPPY_VILLAGER, head.x, head.y, head.z, 1, 0.0, 0.0, 0.0, 0.0);
-        Vec3 barbBase = b.pos.subtract(b.dir.scale(0.1));
-        for (int sign = -1; sign <= 1; sign += 2) {
-            Vec3 barb = barbBase.add(b.side.scale(0.2 * sign));
-            b.level.sendParticles(ParticleTypes.HAPPY_VILLAGER, barb.x, barb.y, barb.z, 1, 0.0, 0.0, 0.0, 0.0);
-            Vec3 tail = b.pos.subtract(b.dir.scale(1.3)).add(b.side.scale(0.15 * sign));
-            b.level.sendParticles(ParticleTypes.COMPOSTER, tail.x, tail.y, tail.z, 1, 0.0, 0.0, 0.0, 0.0);
-        }
     }
 
     private static void puff(Bolt b, Vec3 p) {

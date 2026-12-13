@@ -16,16 +16,18 @@ THE WEAPONS (Minecraft 1.21.11, Fabric) - find them in the Creative Combat tab, 
    violet_blade       Void Slash         right-click, 12 s cooldown  (wide purple slash arch flies forward)
    spiked_mace        Earthbreaker Slam  right-click on the ground, 20 s  (hop, slam, golden shockwave)
    golden_trident     Tidal Thrust       right-click, 18 s  (blue water wave)
-   shadow_battle_axe  Crimson Cleave     right-click, 16 s  (red diagonal swing)
-   vine_bow           Thornshot          hold right-click, 15 s  (fires its own green energy arrow)
+   shadow_battle_axe  Crimson Cleave     right-click, 16 s  (red glow, then a big red crescent slash along a diagonal
+                                          swing, with fading afterimage streaks and a red burst on hits)
+   vine_bow           Thornshot          hold right-click, 15 s  (two spinning green rings, energy gathers at the
+                                          arrow, then it fires its own green energy arrow with a fading trail)
    e.g.  /give @s fantasy_weapons:shadow_battle_axe
 Each ability's numbers (damage, range, size) are at the top of its class in
 src/main/java/com/example/fantasyweapons/ (VoidSlash, MaceSlam, TidalThrust, CrimsonCleave, Thornshot).
 
 CHANGING THE LOOK
 The weapon models are generated from tools/source/models. Settings (such as HAND_LENGTH_SCALE, how long
-the weapons are in hand) are at the top of tools/generate_weapons.py. The sword slash (your crescent picture, made into an arch) and the mace
-shockwave pictures are in tools/source/textures and built by tools/generate_effects.py. After editing:
+the weapons are in hand) are at the top of tools/generate_weapons.py. The sword slash (your crescent picture, made into an arch), the mace
+shockwave and the green Vine Bow effects (cut from green_vfx_sheet.png), the red axe effects (red_vfx_sheet.png) are in tools/source/textures and built by tools/generate_effects.py. After editing:
    pip install numpy pillow
    python3 tools/generate_weapons.py
    python3 tools/generate_effects.py

@@ -26,6 +26,35 @@ EFFECTS = [
     # alpha = see-through amount (255 = solid); hidden faces between touching blocks are left out so the
     # see-through blocks do not show their insides
     dict(name="mace_shockwave", grid=(96, 96), colors=10, mode="luma", thin=1.5, thick=3.0, alpha=190),
+
+    # ---- Vine Bow effects, cut out of the green VFX sheet (crop = x0, y0, x1, y1 on the sheet) ----
+    # shape: flat = lies in the floor plane, card = stands up (used with billboard), cross = both at once
+    dict(name="green_ring_a", source="green_vfx_sheet", crop=(40, 25, 560, 435), square=True, grid=(48, 48),
+         colors=10, mode="alpha", thin=1.5, thick=3.0, shape="flat"),
+    dict(name="green_ring_b", source="green_vfx_sheet", crop=(35, 650, 410, 965), square=True, grid=(32, 32),
+         colors=10, mode="alpha", thin=1.5, thick=3.0, shape="flat"),
+    dict(name="green_swirl", source="green_vfx_sheet", crop=(575, 45, 975, 415), square=True, grid=(36, 36),
+         colors=10, mode="alpha", thin=1.5, thick=3.0, shape="flat"),
+    dict(name="green_burst", source="green_vfx_sheet", crop=(990, 30, 1515, 420), square=True, grid=(44, 44),
+         colors=10, mode="alpha", thin=2.0, thick=4.0, shape="card"),
+    dict(name="green_arrow", source="green_vfx_sheet", crop=(255, 450, 1325, 645), grid=(96, 18),
+         colors=10, mode="alpha", thin=3.0, thick=5.0, shape="cross"),
+    dict(name="green_leaf", source="green_vfx_sheet", crop=(550, 695, 640, 800), square=True, grid=(9, 9),
+         colors=6, mode="alpha", thin=3.0, thick=5.0, shape="card"),
+    dict(name="green_sparkle", source="green_vfx_sheet", crop=(1185, 725, 1250, 795), square=True, grid=(6, 6),
+         colors=5, mode="alpha", thin=3.0, thick=5.0, shape="card"),
+
+    # ---- Shadow Battle Axe effects, cut out of the red VFX sheet (the text labels are left out) ----
+    dict(name="red_glow", source="red_vfx_sheet", crop=(45, 75, 365, 430), square=True, grid=(28, 28),
+         colors=10, mode="alpha", thin=2.0, thick=4.0, shape="card"),
+    dict(name="red_slash", source="red_vfx_sheet", crop=(415, 15, 1470, 505), grid=(96, 45),
+         colors=10, mode="alpha", thin=2.0, thick=4.0, shape="flat"),
+    dict(name="red_afterimage", source="red_vfx_sheet", crop=(955, 685, 1530, 925), grid=(64, 27),
+         colors=8, mode="alpha", thin=1.5, thick=3.0, shape="flat"),
+    dict(name="red_particles", source="red_vfx_sheet", crop=(495, 690, 920, 915), grid=(32, 17),
+         colors=8, mode="alpha", thin=3.0, thick=5.0, shape="card"),
+    dict(name="red_impact", source="red_vfx_sheet", crop=(10, 565, 405, 935), square=True, grid=(32, 32),
+         colors=10, mode="alpha", thin=2.0, thick=4.0, shape="card"),
 ]
 
 
@@ -48,6 +77,13 @@ def build(cfg):
     src = Image.open(os.path.join(ROOT, "tools", "source", "textures", cfg.get("source", name) + ".png")).convert("RGBA")
     if cfg.get("arch"):
         src = make_arch(src)
+    if "crop" in cfg:
+        src = src.crop(cfg["crop"])
+    if cfg.get("square"):
+        side = max(src.size)
+        sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        sq.paste(src, ((side - src.width) // 2, (side - src.height) // 2))
+        src = sq
     if cfg["mode"] == "luma":
         # black background: pad to a square, then the brightness decides what is solid
         side = max(src.size)
@@ -59,7 +95,7 @@ def build(cfg):
     if cfg["mode"] == "luma":
         opaque = arr[..., :3].astype(float).mean(axis=2) >= 45
     else:
-        opaque = arr[..., 3] >= 110
+        opaque = arr[..., 3] >= (110 if "crop" not in cfg else 100)
 
     rgb = Image.fromarray(np.where(opaque[..., None], arr[..., :3], 0).astype(np.uint8), "RGB")
     q = rgb.quantize(colors=cfg["colors"], method=Image.Quantize.MEDIANCUT)
@@ -110,11 +146,21 @@ def build(cfg):
                 sides.append("west")
             if not (cull and j + 1 < gw and cell_thick[r, j + 1] >= t):
                 sides.append("east")
-            elements.append({
-                "from": [round(c * 16.0 / gw, 4), round(8 - half, 4), round(r * 16.0 / gh, 4)],
-                "to": [round((j + 1) * 16.0 / gw, 4), round(8 + half, 4), round((r + 1) * 16.0 / gh, 4)],
-                "faces": {k: dict(face) for k in sides},
-            })
+            x0, x1 = c * 16.0 / gw, (j + 1) * 16.0 / gw
+            shape = cfg.get("shape", "flat")
+            if shape in ("flat", "cross"):
+                elements.append({
+                    "from": [round(x0, 4), round(8 - half, 4), round(r * 16.0 / gh, 4)],
+                    "to": [round(x1, 4), round(8 + half, 4), round((r + 1) * 16.0 / gh, 4)],
+                    "faces": {k: dict(face) for k in sides},
+                })
+            if shape in ("card", "cross"):
+                # standing version: the picture's top is up (+Y), thickness along Z
+                elements.append({
+                    "from": [round(x0, 4), round(16 - (r + 1) * 16.0 / gh, 4), round(8 - half, 4)],
+                    "to": [round(x1, 4), round(16 - r * 16.0 / gh, 4), round(8 + half, 4)],
+                    "faces": {k: dict(face) for k in ("north", "east", "south", "west", "up", "down")},
+                })
             c = j + 1
 
     model = {"textures": {"0": f"fantasy_weapons:item/{name}_palette",
