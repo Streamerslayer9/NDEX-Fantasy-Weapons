@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "MEM",
+    "NBN",
+    "MEM"
+  ],
+  "key": {
+    "M": "minecraft:moss_block",
+    "E": "minecraft:emerald_block",
+    "N": "minecraft:netherite_ingot",
+    "B": "minecraft:bow"
+  },
+  "result": {
+    "id": "fantasy_weapons:vine_bow",
+    "count": 1
+  }
+}

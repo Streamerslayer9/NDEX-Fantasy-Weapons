@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "AEA",
+    "ESE",
+    "ANA"
+  ],
+  "key": {
+    "A": "minecraft:amethyst_shard",
+    "E": "minecraft:echo_shard",
+    "S": "minecraft:netherite_sword",
+    "N": "minecraft:netherite_ingot"
+  },
+  "result": {
+    "id": "fantasy_weapons:violet_blade",
+    "count": 1
+  }
+}

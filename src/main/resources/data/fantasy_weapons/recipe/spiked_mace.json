@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "NBN",
+    "BMB",
+    "NGN"
+  ],
+  "key": {
+    "N": "minecraft:netherite_ingot",
+    "B": "minecraft:breeze_rod",
+    "M": "minecraft:mace",
+    "G": "minecraft:gold_block"
+  },
+  "result": {
+    "id": "fantasy_weapons:spiked_mace",
+    "count": 1
+  }
+}
