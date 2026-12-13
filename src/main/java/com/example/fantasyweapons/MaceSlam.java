@@ -34,7 +34,7 @@ public final class MaceSlam {
     private static final int WINDUP_TICKS = 10;        // half a second in the air before the slam
     private static final double SLAM_SPEED = 2.0;      // downward speed during the slam
     private static final double RADIUS = 6.0;          // shockwave radius in blocks
-    private static final float DAMAGE = 8.0f;          // 4 hearts
+    private static final float DAMAGE = 16.0f;         // 8 hearts (everything in the shockwave)
     private static final double KNOCKBACK = 1.2;       // horizontal push at point-blank range
     private static final double KNOCKUP = 0.6;
     private static final int RING_TICKS = 6;           // the golden ring grows 1 block per tick

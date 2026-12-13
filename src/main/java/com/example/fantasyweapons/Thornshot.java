@@ -36,7 +36,7 @@ public final class Thornshot {
     // ---- shot ----
     private static final double SPEED = 3.0;           // blocks per tick (a fully drawn vanilla arrow is about 3)
     private static final int MAX_TICKS = 20;           // 60 blocks of range
-    private static final float DAMAGE = 6.0f;          // 3 hearts
+    private static final float DAMAGE = 15.0f;         // 7.5 hearts (the first enemy hit, up to 60 blocks away)
     private static final double HIT_RADIUS = 0.4;
 
     // ---- charging effects ----

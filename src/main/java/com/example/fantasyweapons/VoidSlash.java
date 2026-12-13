@@ -36,7 +36,7 @@ public final class VoidSlash {
     private static final double HALF_WIDTH = 3.2;      // the arch is 6.4 blocks wide
     private static final double HALF_DEPTH = 2.0;      // how far in front of / behind the middle still hits
     private static final double HALF_HEIGHT = 1.5;     // how far above/below it still hits
-    private static final float DAMAGE = 7.0f;          // 3.5 hearts
+    private static final float DAMAGE = 14.0f;         // 7 hearts (hits the first enemy it touches)
     private static final double DROP = 0.7;            // the arch flies this far below eye level
     private static final double IMAGE_WIDTH = 6.4;     // size of the picture in blocks (sideways)
     private static final double IMAGE_DEPTH = 3.2;     // and front to back (stretched so the arch is thick, not skinny)

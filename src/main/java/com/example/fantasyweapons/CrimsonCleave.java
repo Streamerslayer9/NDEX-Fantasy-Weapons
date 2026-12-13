@@ -38,7 +38,7 @@ public final class CrimsonCleave {
     private static final double REACH = 4.0;           // blocks
     private static final double ARC_DEGREES = 60.0;    // sweeps from +60 to -60 degrees
     private static final double THICKNESS = 1.5;       // how far above/below the slash plane still counts
-    private static final float DAMAGE = 9.0f;          // 4.5 hearts
+    private static final float DAMAGE = 15.0f;         // 7.5 hearts (everything the swing cuts)
     private static final double KNOCKBACK = 0.5;
     private static final double KNOCKUP = 0.25;
 

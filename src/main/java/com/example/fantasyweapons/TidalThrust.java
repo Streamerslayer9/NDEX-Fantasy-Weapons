@@ -42,7 +42,7 @@ public final class TidalThrust {
     private static final int MAX_TICKS = 16;           // 16 blocks of range
     private static final double HALF_WIDTH = 2.0;      // wave is 4 blocks wide
     private static final double HALF_HEIGHT = 0.75;    // and 1.5 blocks high
-    private static final float DAMAGE = 6.0f;          // 3 hearts
+    private static final float DAMAGE = 14.0f;         // 7 hearts (every enemy the wave passes through, once)
     private static final double PUSH = 0.8;
     private static final double PUSH_UP = 0.3;
 
