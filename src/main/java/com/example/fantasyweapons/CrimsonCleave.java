@@ -238,7 +238,7 @@ public final class CrimsonCleave {
 
     /** Hurts everything inside the slice of the arc swept during this tick. */
     private static void damage(ServerPlayer player, ServerLevel level, State s, Vec3 o, double a0, double a1) {
-        DamageSource source = level.damageSources().playerAttack(player);
+        DamageSource source = level.damageSources().indirectMagic(player, player);
         AABB box = new AABB(o, o).inflate(REACH + 1.5);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box,
                 e -> e != player && e.isAlive() && !e.isSpectator())) {

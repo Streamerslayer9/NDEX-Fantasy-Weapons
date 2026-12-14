@@ -392,7 +392,7 @@ public final class TidalThrust {
 
     /** Hurts each enemy the wave passes through, once. */
     private static void damage(Wave w, Player owner) {
-        DamageSource source = w.level.damageSources().playerAttack(owner);
+        DamageSource source = w.level.damageSources().indirectMagic(owner, owner);
         AABB box = new AABB(w.pos, w.pos).inflate(HALF_WIDTH + 0.5, HALF_HEIGHT + 0.5, HALF_WIDTH + 0.5);
         for (LivingEntity e : w.level.getEntitiesOfClass(LivingEntity.class, box,
                 e -> e != owner && e.isAlive() && !e.isSpectator())) {

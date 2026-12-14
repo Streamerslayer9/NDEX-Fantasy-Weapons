@@ -219,7 +219,7 @@ public final class VoidSlash {
             }
         }
         if (hit != null) {
-            DamageSource source = s.level.damageSources().playerAttack(owner);
+            DamageSource source = s.level.damageSources().indirectMagic(owner, owner);
             hit.hurtServer(s.level, source, DAMAGE);
             Sfx.play(s.level, "entity.player.attack.crit", s.pos, 1.2f, 0.7f);
             Sfx.play(s.level, "entity.enderman.hurt", s.pos, 0.8f, 0.6f);

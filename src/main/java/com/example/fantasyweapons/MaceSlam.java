@@ -306,7 +306,7 @@ public final class MaceSlam {
         level.sendParticles(ParticleTypes.CLOUD, s.ix, s.iy + 0.2, s.iz, 40, 1.2, 0.1, 1.2, 0.15);
 
         // damage + knockback
-        DamageSource source = level.damageSources().playerAttack(player);
+        DamageSource source = level.damageSources().indirectMagic(player, player);
         List<LivingEntity> targets = level.getEntitiesOfClass(LivingEntity.class,
                 player.getBoundingBox().inflate(RADIUS, 2.0, RADIUS),
                 e -> e != player && e.isAlive() && !e.isSpectator());

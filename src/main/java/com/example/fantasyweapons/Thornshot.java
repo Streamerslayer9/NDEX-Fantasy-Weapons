@@ -367,7 +367,7 @@ public final class Thornshot {
 
             LivingEntity hit = firstEntity(b, owner);
             if (hit != null) {
-                DamageSource source = b.level.damageSources().playerAttack(owner);
+                DamageSource source = b.level.damageSources().indirectMagic(owner, owner);
                 hit.hurtServer(b.level, source, DAMAGE);
                 Sfx.play(b.level, "entity.arrow.hit_player", b.pos, 1.0f, 1.2f);
                 Sfx.play(b.level, "entity.player.attack.crit", b.pos, 0.9f, 1.3f);
