@@ -70,3 +70,10 @@ DAMAGE AND RECIPES (balanced a little above netherite, for survival)
 Melee numbers: top of FantasyWeapons.java. Ability damage: DAMAGE at the top of each ability class.
 Recipes (src/main/resources/data/fantasy_weapons/recipe/) are upgrade recipes: they use the matching netherite/vanilla
 weapon plus end-game materials, so they cost more than netherite gear.
+
+
+ABILITY DAMAGE (armor)
+Every ability hurts with "indirect magic" damage credited to the player (damageSources().indirectMagic(owner, owner)), so it
+ignores armor and armor toughness. Protection enchantments and the Resistance effect still reduce it. To make an ability
+respect armor again, change that call back to damageSources().playerAttack(owner). The amounts are the DAMAGE constants at the
+top of VoidSlash, MaceSlam, TidalThrust, CrimsonCleave and Thornshot.
